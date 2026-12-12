@@ -2,13 +2,13 @@ use std::cmp::Reverse;
 use std::collections::BTreeMap;
 use std::fmt;
 
-use regex::{Regex, RegexBuilder};
+use regex_lite::{Regex, RegexBuilder};
 
 use crate::schema::{Category, Entry, Index, INDEX_VERSION};
 
 /// Compile a database pattern. Every pattern in the database goes through
 /// here, so validation and matching can never disagree about the dialect.
-pub fn build_regex(pattern: &str) -> Result<Regex, regex::Error> {
+pub fn build_regex(pattern: &str) -> Result<Regex, regex_lite::Error> {
     RegexBuilder::new(pattern)
         .case_insensitive(true)
         // The index can come from the network; keep one pattern from eating
@@ -23,7 +23,7 @@ pub enum LoadError {
     Version(u32),
     /// The index parsed, but holds something an index never should.
     Invalid(String),
-    Pattern { category: Category, id: String, pattern: String, source: regex::Error },
+    Pattern { category: Category, id: String, pattern: String, source: regex_lite::Error },
 }
 
 impl fmt::Display for LoadError {

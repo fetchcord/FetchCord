@@ -105,7 +105,7 @@ fn new_entry(dir: &Path, category: Category, name: &str, patterns: Vec<String>) 
         return Err(format!("cannot derive a file name from `{name}`"));
     }
     let patterns = if patterns.is_empty() {
-        vec![format!(r"\b{}\b", regex::escape(&name.to_lowercase()))]
+        vec![format!(r"\b{}\b", regex_lite::escape(&name.to_lowercase()))]
     } else {
         patterns
     };
