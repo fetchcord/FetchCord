@@ -1,0 +1,3 @@
+name = "LG"
+match = ['\blg electronics\b', '\blg gram\b', '^lg\b']
+icon = "lg.png"

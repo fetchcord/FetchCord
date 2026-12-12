@@ -1,0 +1,3 @@
+name = "Lubuntu"
+match = ['\blubuntu\b']
+icon = "lubuntu.png"

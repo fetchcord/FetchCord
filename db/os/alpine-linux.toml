@@ -1,0 +1,3 @@
+name = "Alpine Linux"
+match = ['\balpine\b']
+icon = "alpinelinux.png"

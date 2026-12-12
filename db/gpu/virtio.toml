@@ -1,2 +1,3 @@
 name = "VirtIO"
 match = ['\bvirtio\b']
+icon = "qemu.png"

@@ -1,0 +1,3 @@
+name = "Asahi Linux"
+match = ['\basahi\b']
+icon = "asahilinux.png"

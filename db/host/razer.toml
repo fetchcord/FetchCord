@@ -1,0 +1,3 @@
+name = "Razer"
+match = ['\brazer\b']
+icon = "razer.png"

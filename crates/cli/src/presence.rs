@@ -245,9 +245,9 @@ mod tests {
 
     fn database() -> Database {
         let categories = BTreeMap::from([
-            (Category::Os, vec![entry("arch", false, Some("111")), entry("cachyos", true, None)]),
+            (Category::Os, vec![entry("arch", false, Some("111111111111111111")), entry("cachyos", true, None)]),
             (Category::De, vec![entry("kde", false, None), entry("gnome", true, None)]),
-            (Category::Cpu, vec![entry("ryzen", true, Some("222"))]),
+            (Category::Cpu, vec![entry("ryzen", true, Some("222222222222222222"))]),
         ]);
         let generic = BTreeMap::from([
             ("memory".to_owned(), "icons/generic/memory.png".to_owned()),
@@ -280,7 +280,7 @@ mod tests {
     fn legacy_entry_uses_the_original_app() {
         let snapshot = snapshot(&[(Field::Os, "Arch Linux"), (Field::Kernel, "Linux 6"), (Field::De, "KDE Plasma")]);
         let planned = only(plan(&config("legacy_apps = true"), &snapshot, &database()));
-        assert_eq!(planned.client_id, "111");
+        assert_eq!(planned.client_id, "111111111111111111");
         assert!(planned.legacy);
         assert_eq!(
             planned.activity,

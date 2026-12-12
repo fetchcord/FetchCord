@@ -26,7 +26,8 @@ pub fn fetch(base: &str) -> Result<Database, String> {
     let url = format!("{base}index.json");
     let agent = ureq::AgentBuilder::new()
         .timeout(TIMEOUT)
-        .redirects(3)
+        // A database is fetched from where the user pointed, and nowhere else.
+        .redirects(0)
         .user_agent(concat!("rigcord/", env!("CARGO_PKG_VERSION")))
         .build();
     let response = agent.get(&url).call().map_err(|e| match e {

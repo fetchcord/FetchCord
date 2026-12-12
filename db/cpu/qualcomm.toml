@@ -1,0 +1,4 @@
+name = "Qualcomm"
+match = ['\bqualcomm\b']
+icon = "qualcomm.png"
+priority = -10

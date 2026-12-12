@@ -6,6 +6,16 @@ A from-scratch rewrite in Rust of the idea behind the original [FetchCord](https
 
 Only Linux has been run so far. Windows and macOS are written but untested.
 
+## Installing
+
+With a [Rust toolchain](https://rustup.rs) installed, on Linux, macOS or Windows:
+
+```bash
+cargo install --git https://github.com/nyannoying1337/rigcord rigcord
+```
+
+Then `rigcord` runs it, and `rigcord ui` opens the settings page.
+
 ## Running
 
 Discord's desktop client must be open.
@@ -49,6 +59,16 @@ See [db/README.md](db/README.md). In short:
 cargo run -p db --bin dbc -- new os "My Distro"
 cargo run -p db --bin dbc -- check
 ```
+
+## Security of database updates
+
+A running copy downloads one file, `index.json`, from the icon address. That download is treated as untrusted:
+
+- It is read into memory, never written to disk and never executed. Nothing else is downloaded.
+- It must be valid JSON in the index format, at most 2 MiB, fetched over https with no redirects. Anything else is refused and the built-in database is used.
+- Every field is checked. Icon addresses must be exactly `icons/<folder>/<file>.png` (or jpg, webp, gif), so they cannot point outside the icons folder or at another site. Ids, names, patterns and application ids have strict shapes and size limits.
+
+The worst a tampered index can do is change which logo from the same site appears on a card. Set `update_database = false` to never download it.
 
 ## Releasing
 

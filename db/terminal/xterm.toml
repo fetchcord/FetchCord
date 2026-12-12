@@ -1,3 +1,4 @@
 name = "xterm"
 match = ['\bxterm\b']
+icon = "xdotorg.png"
 app_id = "741287143187546125"

@@ -1,0 +1,3 @@
+name = "WezTerm"
+match = ['\bwezterm\b']
+icon = "wezterm.png"

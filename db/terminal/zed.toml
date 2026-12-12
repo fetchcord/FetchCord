@@ -1,0 +1,3 @@
+name = "Zed"
+match = ['\bzed\b']
+icon = "zedindustries.png"

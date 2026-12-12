@@ -1,3 +1,4 @@
 name = "Konsole"
 match = ['\bkonsole\b']
+icon = "kde.png"
 app_id = "741286819676553258"

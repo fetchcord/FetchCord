@@ -1,0 +1,3 @@
+name = "Tails"
+match = ['\btails\b']
+icon = "tails.png"

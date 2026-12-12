@@ -1,0 +1,3 @@
+name = "Slackware"
+match = ['\bslackware\b']
+icon = "slackware.png"

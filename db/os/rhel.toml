@@ -1,0 +1,3 @@
+name = "Red Hat Enterprise Linux"
+match = ['\bred ?hat\b', '\brhel\b']
+icon = "redhat.png"

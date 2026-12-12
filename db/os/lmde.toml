@@ -1,3 +1,4 @@
 name = "LMDE"
 match = ['\blmde\b']
+icon = "linuxmint.png"
 app_id = "741726946588622988"

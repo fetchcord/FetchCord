@@ -27,6 +27,15 @@ jobs:
       - uses: actions/checkout@v4
       - run: rustup toolchain install stable --profile minimal --no-self-update
       - run: cargo test --workspace --locked
+      # Run the real program on each system: detection, the database and
+      # card building all have to work without Discord being there.
+      - name: Smoke test
+        shell: bash
+        run: |
+          cargo run --locked -p rigcord -- report
+          cargo run --locked -p rigcord -- --dry-run | tee plan.txt
+          grep -q '^card 1:' plan.txt
+          cargo run --locked -p rigcord -- autostart status
 
   lint:
     name: Lint and database check

@@ -1,0 +1,3 @@
+name = "Alienware"
+match = ['\balienware\b']
+icon = "alienware.png"

@@ -1,0 +1,4 @@
+name = "AMD"
+match = ['\bamd\b']
+icon = "amd.png"
+priority = -10

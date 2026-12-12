@@ -42,7 +42,16 @@ impl std::error::Error for RunError {}
 
 /// Run fastfetch and return its raw JSON output.
 pub fn run(binary: &str, timeout: Duration) -> Result<String, RunError> {
-    let mut child = Command::new(binary)
+    let mut command = Command::new(binary);
+    // A copy started at sign-in on Windows has no console; without this flag
+    // every fastfetch run would flash a console window on screen.
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        command.creation_flags(CREATE_NO_WINDOW);
+    }
+    let mut child = command
         .args(["--format", "json", "--structure", &MODULES.join(":")])
         .stdin(Stdio::null())
         .stdout(Stdio::piped())

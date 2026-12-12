@@ -1,0 +1,3 @@
+name = "System76"
+match = ['\bsystem76\b']
+icon = "system76.png"

@@ -1,0 +1,3 @@
+name = "Qualcomm Adreno"
+match = ['\badreno\b']
+icon = "qualcomm.png"
