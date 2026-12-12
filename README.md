@@ -66,6 +66,12 @@ shows every real one and leaves out virtual ones (streaming, remote desktop
 and VR displays). In the config file this is `[pick]`, for example
 `gpu = ["NVIDIA GeForce RTX 4080"]` or `disk = ["C:\\", "D:\\"]`.
 
+On Windows, `{resolution}` lists each active monitor, primary first, with
+its brand and model when available. For example, `Samsung Odyssey G85SB:
+3440x1440 @ 175 Hz`. Identical monitors get numbered labels so you can
+pick them separately. Older resolution-only picks still match every
+monitor running that mode.
+
 Without fastfetch installed, rigcord asks the system itself: on macOS and
 Windows it finds the model, GPU, displays and battery as well as the basics.
 With fastfetch it also knows the terminal, package count and more.

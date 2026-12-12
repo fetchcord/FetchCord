@@ -157,6 +157,7 @@
   .det .pick { grid-column: 2 / -1; display: flex; flex-direction: column; gap: 6px; padding-bottom: 6px; }
   .det .pick .opt { display: flex; align-items: center; gap: 8px; font-size: 13px; cursor: pointer; min-width: 0; }
   .det .pick .opt span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .det.resolution:not(.many) .val, .det.resolution .pick .opt span { white-space: normal; overflow-wrap: anywhere; }
   .det .pick .opt input { width: 14px; height: 14px; margin: 0; flex: none; accent-color: var(--accent); }
   .det .pick .opt.virt span { color: var(--muted); }
   .det .pick em { font-style: normal; font-size: 11px; color: var(--faint); border: 1px solid var(--line); border-radius: 4px; padding: 0 5px; flex: none; }
@@ -515,13 +516,19 @@ function pageDetected() {
       h("p", {}, `${found} of ${state.fields.length} values were read from this machine. Replace one that is wrong, or hide it from every card. The terminal is the usual one to fix: it is whatever started rigcord.`))),
     h("div", { className: "list" }, state.fields.map(f => {
       const hidden = cfg.fields[f] === "";
-      const list = state.choices[f] || [], picked = cfg.pick[f] || [];
+      const list = state.choices[f] || [];
+      // Expand old mode-only picks for the checkboxes. Keep the saved
+      // config untouched until the user actually changes this selection.
+      const picked = (cfg.pick[f] || []).flatMap(p => {
+        const matches = list.filter(c => c.legacyMode === p);
+        return matches.length ? matches.map(c => c.text) : [p];
+      });
       // Several of one thing (GPUs, displays): tick the ones to show. With
       // none ticked rigcord shows every real one and skips the virtual ones.
       const picker = list.length > 1 && h("div", { className: "pick", role: "group", "aria-label": `Which ${f} to show` },
         list.map(c => h("label", { className: "opt" + (c.virtual ? " virt" : "") },
           h("input", { type: "checkbox", checked: picked.includes(c.text), disabled: hidden || !!cfg.fields[f], onchange: e => {
-            const next = new Set(cfg.pick[f] || []);
+            const next = new Set(picked);
             if (e.target.checked) next.add(c.text); else next.delete(c.text);
             if (next.size) cfg.pick[f] = [...next]; else delete cfg.pick[f];
             drawPage(); changed(); } }),
@@ -531,7 +538,7 @@ function pageDetected() {
           ? (picked.length ? "Adding up only the ticked drives." : "Nothing ticked: adding up every built-in drive. Removable, read-only and small system partitions are left out.")
           : (picked.length ? "Showing only the ticked ones." : "Nothing ticked: showing every real one, virtual ones left out.")));
       const value = shownValue(f, list, picked) || state.detected[f];
-      return h("div", { className: "det" + (picker ? " many" : "") }, h("h3", {}, f),
+      return h("div", { className: "det" + (f === "resolution" ? " resolution" : "") + (picker ? " many" : "") }, h("h3", {}, f),
         h("div", { className: "val" + (value ? "" : " none"), title: value || "" }, value || "Not detected"),
         h("input", { type: "text", "aria-label": `Replace ${f}`, placeholder: "Replace with…", disabled: hidden, value: cfg.fields[f] || "",
           oninput: e => { if (e.target.value) cfg.fields[f] = e.target.value; else delete cfg.fields[f]; changed(); } }),

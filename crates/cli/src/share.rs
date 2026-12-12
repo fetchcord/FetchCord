@@ -190,7 +190,7 @@ pub fn card(config: &Config, snapshot: &Snapshot, database: &Database) -> Value 
         let items: Vec<String> = snapshot
             .choices
             .get(&field)
-            .map(|choices| probe::selected(choices, picked))
+            .map(|choices| probe::selected(field, choices, picked))
             .unwrap_or_default()
             .into_iter()
             .map(|choice| match (&choice.name, field) {
@@ -368,6 +368,25 @@ mod tests {
     fn database() -> Database {
         let Ok(database) = Database::from_json(crate::EMBEDDED_INDEX) else { panic!("built-in database") };
         database
+    }
+
+    #[test]
+    fn displays_keep_their_labels_when_only_one_is_picked() {
+        let mut snapshot = Snapshot::default();
+        let first = "Dell U2723QE: 3840x2160 @ 60 Hz";
+        let second = "LG 27GP850: 2560x1440 @ 165 Hz";
+        let list = [first, second].map(|text| probe::Choice {
+            text: text.to_owned(), name: None, is_virtual: false, amount: None,
+        });
+        snapshot.fields.insert(Field::Resolution, format!("{first}, {second}"));
+        snapshot.choices.insert(Field::Resolution, list.into());
+        let mut config = Config::default();
+        let db = database();
+        assert_eq!(card(&config, &snapshot, &db)["fields"][0]["value"], format!("{first}\n{second}"));
+
+        config.pick.insert("resolution".into(), vec!["2560x1440 @ 165 Hz".into()]);
+        crate::presence::apply_overrides(&config, &mut snapshot);
+        assert_eq!(card(&config, &snapshot, &db)["fields"][0]["value"], second);
     }
 
     #[test]

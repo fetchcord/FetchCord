@@ -256,8 +256,8 @@ pub fn parse_windows(json: &str) -> Found {
         .filter_map(|g| text(g))
         .map(|name| Choice { text: name.to_owned(), name: None, is_virtual: is_virtual(name), amount: None })
         .collect();
-    // Windows reports the mode per adapter, so a display is named after the
-    // adapter driving it; that is also what gives a virtual one away.
+    // Last resort when neither DisplayConfig nor fastfetch was available.
+    // The adapter can identify a virtual display, but isn't a monitor name.
     let displays = list(&root["displays"])
         .iter()
         .filter_map(|d| {
@@ -266,8 +266,7 @@ pub fn parse_windows(json: &str) -> Found {
                 Some(hz) => format!("{width}x{height} @ {hz} Hz"),
                 None => format!("{width}x{height}"),
             };
-            let name = text(&d["name"]).map(str::to_owned);
-            Some(Choice { is_virtual: name.as_deref().is_some_and(is_virtual), text: size, name, amount: None })
+            Some(Choice { is_virtual: text(&d["name"]).is_some_and(is_virtual), text: size, name: None, amount: None })
         })
         .collect();
     several(Field::Gpu, gpus, &mut found);

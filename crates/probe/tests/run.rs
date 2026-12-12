@@ -1,6 +1,6 @@
 //! Running the fastfetch binary: missing, and hung.
 
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use probe::fastfetch::{run, RunError};
 use probe::Probe;
@@ -19,6 +19,7 @@ fn missing_binary_is_reported_and_native_takes_over() {
 #[test]
 fn hung_binary_is_killed_at_the_deadline() {
     use std::os::unix::fs::PermissionsExt;
+    use std::time::Instant;
 
     let script = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("hung-fastfetch.sh");
     std::fs::write(&script, "#!/bin/sh\nexec sleep 30\n").unwrap();

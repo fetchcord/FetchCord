@@ -9,5 +9,8 @@ description = "System information: fastfetch provider with a native fallback"
 serde_json = "1"
 sysinfo = { version = "0.40", default-features = false, features = ["system", "disk"] }
 
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Devices_Display"] }
+
 [dev-dependencies]
 db = { path = "../db" }

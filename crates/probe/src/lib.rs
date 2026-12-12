@@ -6,6 +6,8 @@
 pub mod fastfetch;
 pub mod native;
 pub mod platform;
+#[cfg(windows)]
+mod windows_displays;
 
 use std::collections::BTreeMap;
 use std::fmt;
@@ -145,6 +147,17 @@ pub struct Choice {
 
 pub type Choices = BTreeMap<Field, Vec<Choice>>;
 
+impl Choice {
+    /// Older Windows configs picked displays by mode alone. A mode can
+    /// match more than one monitor, just as it did before labels were added.
+    pub fn legacy_mode(&self, field: Field) -> Option<&str> {
+        if field != Field::Resolution {
+            return None;
+        }
+        self.text.rsplit_once(": ").map(|(_, mode)| mode)
+    }
+}
+
 /// Names that virtual display drivers and adapters give themselves.
 const VIRTUAL: &[&str] = &[
     "virtual", "parsec", "oculus", "steamvr", "iddcx", "indirect display", "vdd", "sudovda", "sudomaker",
@@ -164,8 +177,10 @@ pub fn is_virtual(name: &str) -> bool {
 
 /// The choices that count: the picked ones that are present, else every
 /// real one, else (a virtual machine) all of them.
-pub fn selected<'a>(choices: &'a [Choice], picked: &[String]) -> Vec<&'a Choice> {
-    let chosen: Vec<&Choice> = choices.iter().filter(|c| picked.contains(&c.text)).collect();
+pub fn selected<'a>(field: Field, choices: &'a [Choice], picked: &[String]) -> Vec<&'a Choice> {
+    let chosen: Vec<&Choice> = choices.iter().filter(|c| {
+        picked.contains(&c.text) || c.legacy_mode(field).is_some_and(|mode| picked.iter().any(|p| p == mode))
+    }).collect();
     let real: Vec<&Choice> = choices.iter().filter(|c| !c.is_virtual).collect();
     match (chosen.is_empty(), real.is_empty()) {
         (false, _) => chosen,
@@ -178,7 +193,7 @@ pub fn selected<'a>(choices: &'a [Choice], picked: &[String]) -> Vec<&'a Choice>
 /// chose; when none of them is present any more (or none was chosen), every
 /// real one is shown, and the virtual ones only if there is nothing else.
 pub fn shown(field: Field, choices: &[Choice], picked: &[String]) -> Option<String> {
-    let list = selected(choices, picked);
+    let list = selected(field, choices, picked);
     if field == Field::Disk {
         // Drives are added up, not listed: six drives do not fit on a card.
         let (used, total) = list.iter().filter_map(|c| c.amount).fold((0, 0), |(u, t), (used, total)| (u + used, t + total));
@@ -235,6 +250,11 @@ impl Probe {
                 snapshot.fields.insert(field, value);
             }
         }
+        // Windows reports each active target, even when several share a GPU
+        // or a cloned desktop. Read it on each refresh, outside the WMI cache.
+        #[cfg(windows)]
+        windows_displays::update(&mut snapshot);
+
         // Only worth asking the system's slower tools when something they
         // know is still missing, which is to say when fastfetch is absent.
         let wanted = [Field::Host, Field::Gpu, Field::Resolution, Field::De];

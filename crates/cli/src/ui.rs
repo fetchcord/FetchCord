@@ -286,7 +286,10 @@ impl Ui<'_> {
             .map(|(field, list)| {
                 let list: Vec<Value> = list
                     .iter()
-                    .map(|c| json!({ "text": c.text, "name": c.name, "virtual": c.is_virtual, "amount": c.amount }))
+                    .map(|c| json!({
+                        "text": c.text, "name": c.name, "virtual": c.is_virtual, "amount": c.amount,
+                        "legacyMode": c.legacy_mode(*field),
+                    }))
                     .collect();
                 (field.as_str().to_owned(), Value::from(list))
             })
