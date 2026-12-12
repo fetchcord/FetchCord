@@ -3,201 +3,278 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>rigcord settings</title>
+<title>rigcord</title>
 <style>
-  /* The page is a circuit board: solder-mask green, silkscreen lettering,
-     gold contacts for anything you can press. The Discord preview keeps
-     Discord's own colours, like a display mounted on the board. */
+  /* One system for the whole page: charcoal surfaces, hairline separators
+     instead of boxes, a single accent, and a 4px spacing grid. */
   :root {
-    --mask: #0d2b22;        /* solder mask: the page */
-    --mask-lit: #133a2e;    /* panels */
-    --mask-deep: #09201a;   /* wells: inputs, strip */
-    --trace: #2c6b54;       /* copper traces: lines and borders */
-    --silk: #e9f0e5;        /* silkscreen: text */
-    --silk-dim: #9bbfad;    /* secondary text */
-    --gold: #e3b450;        /* contacts: actions, focus, selection */
-    --gold-ink: #2a1f04;    /* text on gold */
-    --fault: #ff8a78;       /* problems */
-    --narrow: Bahnschrift, "DIN Alternate", "Roboto Condensed", "Open Sans", "DejaVu Sans", "Arial Narrow", sans-serif;
-    font: 15px/1.5 system-ui, "Segoe UI", sans-serif; color: var(--silk); background: var(--mask);
+    --bg: #0e0e10;            /* app background */
+    --panel: #131315;         /* side panes */
+    --raised: #1b1b1e;        /* inputs, hovered rows, menus */
+    --line: rgba(255, 255, 255, .07);
+    --line-strong: rgba(255, 255, 255, .13);
+    --text: #ededf0;
+    --muted: #8d8d96;
+    --faint: #5d5d66;
+    --accent: #7b86f5;        /* the only colour in the interface */
+    --accent-soft: rgba(123, 134, 245, .14);
+    --danger: #f2777a;
+    --warn: #d9a441;
+    --r: 8px;
+    font: 13px/1.5 Inter, "SF Pro Text", -apple-system, "Segoe UI", system-ui, sans-serif;
+    color: var(--text); background: var(--bg); color-scheme: dark;
+    -webkit-font-smoothing: antialiased; font-feature-settings: "cv11", "ss01";
   }
   * { box-sizing: border-box; }
-  body { margin: 0; min-height: 100vh;
-    /* a faint drill grid, the way a bare board looks under the mask */
-    background-image: radial-gradient(circle, #ffffff0a 1px, transparent 1.5px); background-size: 22px 22px; }
-  h1, h2, .narrow { font-family: var(--narrow); font-stretch: condensed; }
+  html, body { height: 100%; margin: 0; }
+  h1, h2, h3, p { margin: 0; }
+  button, input, select { font: inherit; color: inherit; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 6px; }
+  ::selection { background: var(--accent-soft); }
+  .muted { color: var(--muted); } .num { font-variant-numeric: tabular-nums; }
+  svg.i { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
 
-  header { position: sticky; top: 0; z-index: 3; display: flex; align-items: center; gap: 20px; padding: 14px 28px;
-    background: var(--mask); border-bottom: 2px solid var(--trace); }
-  header h1 { margin: 0; font-size: 26px; font-weight: 700; letter-spacing: .01em; line-height: 1; }
-  header .where { flex: 1; min-width: 0; color: var(--silk-dim); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  #status { font-size: 14px; color: var(--silk-dim); text-align: right; max-width: 46ch; }
-  #status.good { color: var(--gold); } #status.bad { color: var(--fault); white-space: pre-wrap; }
+  /* ---------- shell ---------- */
+  .app { display: grid; height: 100%; grid-template: 52px minmax(0, 1fr) / 216px minmax(0, 1fr) 432px; }
+  .top { grid-column: 1 / -1; display: flex; align-items: center; gap: 16px; padding: 0 16px 0 20px; border-bottom: 1px solid var(--line); }
+  .brand { display: flex; align-items: center; gap: 9px; font-weight: 650; font-size: 14px; letter-spacing: -.01em; width: 196px; flex: none; }
+  .brand i { width: 18px; height: 18px; border-radius: 5px; background: var(--accent); display: grid; place-items: center; }
+  .brand i::after { content: ""; width: 8px; height: 8px; border-radius: 2px; background: var(--bg); }
+  .file { flex: 1; min-width: 0; color: var(--faint); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .state { display: flex; align-items: center; gap: 7px; color: var(--muted); font-size: 12px; min-width: 0; }
+  .state span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 52ch; }
+  .state::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: transparent; flex: none; }
+  .state.dirty::before { background: var(--warn); } .state.ok::before { background: #4cc38a; }
+  .state.bad { color: var(--danger); } .state.bad::before { background: var(--danger); }
 
-  main { display: grid; grid-template-columns: minmax(0, 1fr) 400px; gap: 28px; padding: 28px; max-width: 1280px; margin: 0 auto; align-items: start; }
-  aside { position: sticky; top: 86px; }
+  .rail { border-right: 1px solid var(--line); padding: 12px 8px; display: flex; flex-direction: column; gap: 2px; overflow: auto; }
+  .tab { display: flex; align-items: center; gap: 10px; width: 100%; height: 32px; padding: 0 10px; border: 0; border-radius: 6px; background: none;
+    color: var(--muted); text-align: left; cursor: pointer; white-space: nowrap; flex: none; transition: background .12s, color .12s; }
+  .tab:hover { background: var(--raised); color: var(--text); }
+  .tab[aria-current=page] { background: var(--raised); color: var(--text); }
+  .tab[aria-current=page] svg { color: var(--accent); }
+  .tab b { margin-left: auto; font-weight: 500; font-size: 12px; color: var(--faint); }
+  .tab b.alert { color: var(--warn); }
 
-  /* A panel is a daughterboard: four mounting holes in the corners. */
-  .board { position: relative; background: var(--mask-lit); border: 1px solid var(--trace); border-radius: 14px; padding: 22px 24px; margin-bottom: 20px;
-    --hole: radial-gradient(circle, var(--mask) 0 3px, var(--gold) 3.5px 6px, transparent 6.5px);
-    background-image: var(--hole), var(--hole), var(--hole), var(--hole);
-    background-size: 14px 14px; background-repeat: no-repeat;
-    background-position: 8px 8px, calc(100% - 8px) 8px, 8px calc(100% - 8px), calc(100% - 8px) calc(100% - 8px); }
-  h2 { margin: 0; font-size: 21px; font-weight: 700; }
-  .lede { margin: 2px 0 16px; color: var(--silk-dim); max-width: 62ch; }
+  .content { overflow: auto; }
+  .page { max-width: 840px; margin: 0 auto; padding: 36px 40px 72px; }
+  .head { display: flex; align-items: flex-end; gap: 16px; margin-bottom: 24px; }
+  .head > div:first-child { flex: 1; min-width: 0; }
+  h2 { font-size: 20px; font-weight: 600; letter-spacing: -.02em; line-height: 1.3; }
+  .head p { color: var(--muted); margin-top: 4px; max-width: 62ch; }
+  h3 { font-size: 13px; font-weight: 600; }
 
-  label, .label { display: block; font-size: 13px; color: var(--silk-dim); margin-bottom: 4px; }
-  input[type=text], input[type=number], select { width: 100%; padding: 8px 10px; border-radius: 7px; font: inherit;
-    border: 1px solid var(--trace); background: var(--mask-deep); color: var(--silk); }
-  input::placeholder { color: #6f9483; }
-  input:disabled { opacity: .45; }
-  :focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
-  button { font: inherit; color: var(--silk); background: transparent; border: 1px solid var(--trace); border-radius: 7px; padding: 7px 13px; cursor: pointer; }
-  button:hover:not(:disabled) { border-color: var(--gold); color: var(--gold); }
-  button:disabled { opacity: .35; cursor: default; }
-  button.gold { background: var(--gold); border-color: var(--gold); color: var(--gold-ink); font-weight: 700; padding: 9px 18px; white-space: nowrap; }
-  button.gold:hover:not(:disabled) { color: var(--gold-ink); filter: brightness(1.08); }
-  button.square { padding: 5px 0; width: 32px; text-align: center; }
+  /* ---------- controls ---------- */
+  .btn { display: inline-flex; align-items: center; gap: 7px; height: 30px; padding: 0 11px; border-radius: 6px; border: 1px solid var(--line-strong);
+    background: var(--raised); cursor: pointer; white-space: nowrap; transition: background .12s, border-color .12s, opacity .12s; }
+  .btn:hover:not(:disabled) { background: #232327; border-color: rgba(255, 255, 255, .2); }
+  .btn:active:not(:disabled) { transform: translateY(.5px); }
+  .btn:disabled { opacity: .4; cursor: default; }
+  .btn.primary { background: var(--accent); border-color: transparent; color: #0d0e1a; font-weight: 600; }
+  .btn.primary:hover:not(:disabled) { background: #8c96f7; }
+  .btn.ghost { border-color: transparent; background: none; color: var(--muted); }
+  .btn.ghost:hover:not(:disabled) { background: var(--raised); color: var(--text); border-color: transparent; }
+  .btn.danger:hover:not(:disabled) { color: var(--danger); }
+  .btn.icon { width: 28px; height: 28px; padding: 0; justify-content: center; }
+  kbd { font: inherit; font-size: 11px; color: rgba(13, 14, 26, .6); }
 
-  /* Rotation: one row per card; the open one grows an editor. */
-  .slot { border: 1px solid var(--trace); border-radius: 10px; margin-bottom: 8px; background: var(--mask-deep); }
-  .slot.open { border-color: var(--gold); }
-  .slot.off .lines, .slot.off .thumb { opacity: .45; }
-  .slot-row { display: flex; align-items: center; gap: 12px; padding: 9px 10px 9px 12px; }
-  .slot-pick { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; padding: 0; border: 0; text-align: left; color: inherit; }
-  .slot-pick:hover:not(:disabled) { color: inherit; }
-  .num { font-family: var(--narrow); font-stretch: condensed; font-size: 22px; font-weight: 700; color: var(--gold); width: 1.3ch; text-align: right; flex: none; }
-  .thumb { width: 40px; height: 40px; border-radius: 8px; flex: none; object-fit: cover; background: var(--mask-lit); }
-  .thumb.none { border: 1px dashed var(--trace); }
-  .lines { min-width: 0; flex: 1; line-height: 1.3; }
-  .lines div { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .lines .second { color: var(--silk-dim); font-size: 13px; }
-  .lines .why { color: var(--fault); font-size: 13px; white-space: normal; }
-  .secs { color: var(--silk-dim); font-size: 13px; flex: none; font-variant-numeric: tabular-nums; }
-  .tools { display: flex; gap: 4px; flex: none; }
-  .editor { padding: 4px 12px 14px; border-top: 1px dashed var(--trace); margin-top: 2px; }
-  .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 12px; }
-  .trio { display: grid; grid-template-columns: 1fr 1fr 96px; gap: 12px; margin-top: 12px; }
-  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
-  .chip { border-radius: 999px; padding: 2px 11px; font-size: 13px; }
-  .chip.missing { opacity: .45; }
-  .adder { margin-top: 16px; }
+  .field { display: block; }
+  .field > span { display: block; font-size: 12px; color: var(--muted); margin-bottom: 6px; }
+  input[type=text], input[type=number], select { width: 100%; height: 32px; padding: 0 10px; border-radius: 6px; border: 1px solid var(--line-strong);
+    background: var(--raised); outline: 0; transition: border-color .12s, box-shadow .12s, background .12s; }
+  input[type=text]:hover, input[type=number]:hover, select:hover { border-color: rgba(255, 255, 255, .2); }
+  input[type=text]:focus, input[type=number]:focus, select:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+  input::placeholder { color: var(--faint); } input:disabled { opacity: .4; }
+  select { appearance: none; padding-right: 28px; cursor: pointer;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%238d8d96' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+    background-repeat: no-repeat; background-position: right 10px center; }
+  .switch { position: relative; width: 30px; height: 18px; flex: none; }
+  .switch input { position: absolute; inset: 0; opacity: 0; margin: 0; cursor: pointer; width: 100%; height: 100%; }
+  .switch i { position: absolute; inset: 0; border-radius: 9px; background: #2c2c31; transition: background .15s; pointer-events: none; }
+  .switch i::after { content: ""; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%; background: #a9a9b2; transition: transform .15s, background .15s; }
+  .switch input:checked + i { background: var(--accent); } .switch input:checked + i::after { transform: translateX(12px); background: #fff; }
+  .switch input:focus-visible + i { outline: 2px solid var(--accent); outline-offset: 2px; }
 
-  details.board > summary { cursor: pointer; list-style: none; display: flex; align-items: baseline; gap: 12px; }
-  details.board > summary::-webkit-details-marker { display: none; }
-  details.board > summary::after { content: "show"; margin-left: auto; color: var(--gold); font-size: 13px; }
-  details.board[open] > summary::after { content: "hide"; }
-  details.board > summary span { color: var(--silk-dim); font-size: 14px; }
-  details.board[open] > summary { margin-bottom: 14px; }
-  .link-row { display: flex; gap: 12px; align-items: end; margin-bottom: 10px; }
-  .link-row > div { flex: 1; min-width: 0; }
-  table { width: 100%; border-collapse: collapse; }
-  tr + tr td { border-top: 1px solid #2c6b5455; }
-  td { padding: 6px 10px 6px 0; vertical-align: middle; }
-  td.name { font-family: var(--narrow); font-stretch: condensed; font-size: 16px; white-space: nowrap; width: 1%; }
-  td.value { color: var(--silk-dim); font-size: 13px; max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  td.hide { width: 1%; white-space: nowrap; padding-right: 0; }
-  .check { display: flex; align-items: center; gap: 8px; color: var(--silk); font-size: 14px; margin: 0; }
-  .check input { accent-color: var(--gold); width: 16px; height: 16px; }
-  .stack > * + * { margin-top: 14px; }
+  /* ---------- rotation ---------- */
+  .rows { border-top: 1px solid var(--line); }
+  .row { position: relative; display: flex; align-items: center; gap: 12px; height: 56px; padding: 0 8px 0 4px; border-bottom: 1px solid var(--line);
+    cursor: pointer; transition: background .12s; }
+  .row:hover { background: rgba(255, 255, 255, .025); }
+  .row.sel { background: var(--accent-soft); }
+  .row.sel::before { content: ""; position: absolute; left: 0; top: 10px; bottom: 10px; width: 2px; border-radius: 2px; background: var(--accent); }
+  .row.dragging { opacity: .35; }
+  .row.before::after, .row.after::after { content: ""; position: absolute; left: 0; right: 0; height: 2px; background: var(--accent); border-radius: 2px; }
+  .row.before::after { top: -1px; } .row.after::after { bottom: -1px; }
+  .grip { width: 20px; height: 28px; display: grid; place-items: center; color: var(--faint); cursor: grab; flex: none; opacity: 0; transition: opacity .12s; }
+  .row:hover .grip, .row.sel .grip { opacity: 1; }
+  .idx { width: 14px; text-align: right; color: var(--faint); font-size: 12px; flex: none; }
+  .pic { width: 32px; height: 32px; border-radius: 7px; flex: none; object-fit: cover; background: var(--raised); }
+  .pic.blank { box-shadow: inset 0 0 0 1px var(--line-strong); }
+  .what { flex: 1; min-width: 0; border: 0; background: none; padding: 0; text-align: left; cursor: pointer; line-height: 1.35; }
+  .what div { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .what .sub { color: var(--muted); font-size: 12px; }
+  .row.off .what > div:first-child, .row.off .pic { opacity: .5; }
+  .row.off .sub { color: var(--warn); }
+  .dur { color: var(--muted); font-size: 12px; flex: none; }
+  .acts { display: flex; gap: 2px; flex: none; opacity: 0; transition: opacity .12s; }
+  .row:hover .acts, .row:focus-within .acts, .row.sel .acts { opacity: 1; }
+  .empty { padding: 40px 0; color: var(--muted); text-align: center; border-bottom: 1px solid var(--line); }
 
-  /* The rotation strip: one segment per card, as wide as its share of the loop. */
-  .strip { display: flex; gap: 3px; height: 30px; margin-bottom: 14px; }
-  .seg { flex-basis: 0; min-width: 22px; padding: 0; border-radius: 5px; border: 1px solid var(--trace); background: var(--mask-deep);
-    color: var(--silk-dim); font-family: var(--narrow); font-stretch: condensed; font-size: 15px; font-weight: 700; }
-  .seg.on { background: var(--gold); border-color: var(--gold); color: var(--gold-ink); }
-  .seg.on:hover:not(:disabled) { color: var(--gold-ink); }
-  .seg.off { background: repeating-linear-gradient(135deg, transparent 0 5px, #2c6b5466 5px 7px); color: #6f9483; }
+  .menu-wrap { position: relative; }
+  .menu { position: absolute; right: 0; top: 36px; z-index: 5; width: 300px; padding: 6px; border-radius: 10px; background: #1d1d21;
+    border: 1px solid var(--line-strong); box-shadow: 0 16px 40px rgba(0, 0, 0, .5); }
+  .menu button { display: flex; width: 100%; align-items: baseline; gap: 10px; padding: 7px 10px; border: 0; border-radius: 6px; background: none; text-align: left; cursor: pointer; }
+  .menu button:hover, .menu button:focus-visible { background: rgba(255, 255, 255, .06); outline: 0; }
+  .menu button span { color: var(--faint); font-size: 12px; margin-left: auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 150px; }
 
-  /* Discord's own surface, mounted on the board. */
-  .screen { background: #232428; color: #f2f3f5; border-radius: 10px; padding: 16px; font: 14px/1.35 "gg sans", "Noto Sans", system-ui, sans-serif;
-    box-shadow: 0 0 0 1px #000, 0 0 0 5px var(--mask-deep), 0 0 0 6px var(--trace); margin: 6px; }
-  .screen .kind { font-size: 12px; font-weight: 700; color: #b5bac1; margin-bottom: 10px; }
-  .screen .body { display: flex; gap: 14px; align-items: center; }
-  .pics { position: relative; width: 84px; height: 84px; flex: none; }
-  .pics .large { width: 84px; height: 84px; border-radius: 10px; object-fit: cover; }
-  .pics .small { position: absolute; right: -6px; bottom: -6px; width: 32px; height: 32px; border-radius: 50%; border: 4px solid #232428; object-fit: cover; }
-  .stand-in { display: grid; place-items: center; background: #383a40; color: #b5bac1; font-size: 11px; text-align: center; line-height: 1.15; padding: 4px; }
-  .small.stand-in { font-size: 0; }
-  .words { min-width: 0; }
-  .words div { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .words .app { font-weight: 700; }
-  .words .time { color: #b5bac1; }
-  .links { display: grid; gap: 8px; margin-top: 14px; }
-  .links span { background: #4e5058; border-radius: 4px; padding: 7px; text-align: center; font-weight: 500; }
-  .roster { color: var(--silk-dim); font-size: 13px; margin: 14px 0 0; }
-  .roster b { color: var(--silk); font-weight: 600; }
-  .warn { color: var(--silk-dim); font-size: 13px; margin: 10px 0 0; padding-left: 18px; }
-  .fault { color: var(--fault); white-space: pre-wrap; font-size: 14px; }
-  .empty { color: var(--silk-dim); padding: 18px 4px; }
+  .inspector { margin-top: 32px; }
+  .inspector > header { display: flex; align-items: center; gap: 10px; margin-bottom: 16px; }
+  .inspector > header h3 { flex: 1; }
+  .group { padding: 16px 0; border-top: 1px solid var(--line); display: grid; grid-template-columns: 148px minmax(0, 1fr); gap: 8px 24px; }
+  .group > .label { padding-top: 6px; } .group > .label p { color: var(--muted); font-size: 12px; margin-top: 2px; }
+  .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .tags { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 10px; }
+  .tag { height: 22px; padding: 0 8px; border-radius: 5px; border: 0; background: rgba(255, 255, 255, .06); color: var(--muted); font-size: 12px; cursor: pointer; transition: background .12s, color .12s; }
+  .tag:hover { background: var(--accent-soft); color: var(--text); } .tag.none { opacity: .45; }
+  details.more { border-top: 1px solid var(--line); }
+  details.more > summary { list-style: none; cursor: pointer; padding: 14px 0; color: var(--muted); display: flex; align-items: center; gap: 8px; transition: color .12s; }
+  details.more > summary::-webkit-details-marker { display: none; }
+  details.more > summary:hover { color: var(--text); }
+  details.more > summary svg { transition: transform .15s; } details.more[open] > summary svg { transform: rotate(90deg); }
+  details.more .group:first-of-type { border-top: 0; padding-top: 2px; }
+  .inline { display: flex; align-items: center; gap: 10px; } .inline input { width: 88px; }
 
-  @media (max-width: 960px) { main { grid-template-columns: minmax(0, 1fr); } aside { position: static; order: -1; } }
-  @media (max-width: 600px) {
-    main { padding: 14px; gap: 16px; } header { padding: 12px 14px; gap: 12px; flex-wrap: wrap; }
-    header .where { display: none; } #status { flex: 1; text-align: left; }
-    .board { padding: 18px 16px; } .pair, .trio { grid-template-columns: minmax(0, 1fr); }
-    .secs, td.value { display: none; } .link-row { flex-wrap: wrap; }
+  /* ---------- settings lists (buttons, detected, connection) ---------- */
+  .list { border-top: 1px solid var(--line); }
+  .item { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); gap: 24px; align-items: center; padding: 16px 0; border-bottom: 1px solid var(--line); }
+  .item .label p { color: var(--muted); font-size: 12px; margin-top: 2px; max-width: 44ch; }
+  .item .control { display: flex; justify-content: flex-end; }
+  .link { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) 28px; gap: 12px; align-items: end; padding: 16px 0; border-bottom: 1px solid var(--line); }
+  .det { display: grid; grid-template-columns: 124px minmax(0, 1fr) minmax(0, 1fr) auto; gap: 16px; align-items: center; min-height: 48px; padding: 8px 0; border-bottom: 1px solid var(--line); }
+  .det .val { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .det .val.none { color: var(--faint); }
+  .det .hide { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 12px; }
+  .foot { margin-top: 16px; }
+
+  /* ---------- preview ---------- */
+  .side { border-left: 1px solid var(--line); background: var(--panel); overflow: auto; padding: 28px 24px 40px; }
+  .side header { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
+  .side header h3 { flex: 1; }
+  .side .sum { color: var(--muted); font-size: 12px; margin-bottom: 16px; }
+  .strip { display: flex; gap: 2px; height: 4px; margin-bottom: 20px; }
+  .strip button { flex-basis: 0; min-width: 6px; height: 4px; padding: 0; border: 0; border-radius: 2px; background: rgba(255, 255, 255, .12); cursor: pointer; position: relative; transition: background .15s; }
+  .strip button::after { content: ""; position: absolute; inset: -8px 0; }           /* a taller hit area */
+  .strip button:hover { background: rgba(255, 255, 255, .28); } .strip button.on { background: var(--accent); }
+  .strip button.off { background: repeating-linear-gradient(90deg, rgba(255,255,255,.14) 0 3px, transparent 3px 6px); }
+
+  /* Discord's own surface and colours: this part is a likeness, not our design. */
+  .discord { background: #111214; border-radius: 10px; padding: 14px; font: 14px/1.3 "gg sans", "Noto Sans", "Helvetica Neue", Arial, sans-serif; color: #dbdee1; }
+  .member { display: flex; align-items: center; gap: 10px; padding: 2px 2px 12px; }
+  .avatar { position: relative; width: 34px; height: 34px; border-radius: 50%; background: #5865f2; flex: none; display: grid; place-items: center; color: #fff; }
+  .avatar::after { content: ""; position: absolute; right: -2px; bottom: -2px; width: 10px; height: 10px; border-radius: 50%; background: #23a55a; border: 3px solid #111214; }
+  .member .who { min-width: 0; line-height: 1.25; } .member .who b { display: block; font-weight: 600; color: #f2f3f5; }
+  .member .who span { display: block; font-size: 12px; color: #b5bac1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .activity { background: #232428; border-radius: 8px; padding: 12px; }
+  .activity .kind { font-size: 12px; font-weight: 600; color: #dbdee1; margin-bottom: 9px; }
+  .activity .body { display: flex; gap: 12px; align-items: center; }
+  .art { position: relative; width: 64px; height: 64px; flex: none; }
+  .art .big { width: 64px; height: 64px; border-radius: 8px; object-fit: cover; display: block; }
+  .art .mini { position: absolute; right: -5px; bottom: -5px; width: 24px; height: 24px; border-radius: 50%; border: 3px solid #232428; object-fit: cover; background: #232428; }
+  .standin { display: grid; place-items: center; background: #383a40; color: #949ba4; font-size: 10px; text-align: center; line-height: 1.15; padding: 4px; }
+  .mini.standin { font-size: 0; background: #4e5058; }
+  .lines { min-width: 0; } .lines div { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .lines .name { font-weight: 600; color: #f2f3f5; }
+  .lines .clock { color: #23a55a; font-size: 13px; display: flex; align-items: center; gap: 5px; margin-top: 2px; font-variant-numeric: tabular-nums; }
+  .lines .clock svg { width: 14px; height: 14px; fill: currentColor; stroke: none; }
+  .pills { display: grid; gap: 8px; margin-top: 12px; }
+  .pills span { background: #4e5058; color: #fff; border-radius: 8px; padding: 7px; text-align: center; font-weight: 500; font-size: 13px; }
+  .hole { padding: 28px 16px; text-align: center; color: #949ba4; font-size: 13px; }
+
+  .notes { margin-top: 16px; display: grid; gap: 8px; }
+  .note { display: flex; gap: 9px; padding: 10px 12px; border-radius: var(--r); background: rgba(255, 255, 255, .04); color: var(--muted); font-size: 12px; line-height: 1.45; }
+  .note svg { color: var(--warn); margin-top: 1px; } .note.bad { color: var(--danger); white-space: pre-wrap; } .note.bad svg { color: var(--danger); }
+
+  /* ---------- very wide screens: list and editor side by side ---------- */
+  @media (min-width: 2100px) {
+    .app { grid-template-columns: 248px minmax(0, 1fr) 520px; }
+    .brand { width: 228px; }
+    .page { max-width: 1480px; padding: 48px 56px 72px; }
+    .page:not(:has(.split)) { max-width: 960px; }
+    .split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 64px; align-items: start; }
+    .split .inspector { margin-top: 0; }
+    .split .inspector > header { height: 56px; margin-bottom: 0; }
+    .side { padding: 40px 36px; }
   }
-  @media (prefers-reduced-motion: no-preference) { .seg, .slot { transition: background-color .15s, border-color .15s; } }
+
+  /* ---------- smaller screens ---------- */
+  @media (max-width: 1180px) {
+    .app { grid-template: 52px auto minmax(0, 1fr) / minmax(0, 1fr) 380px; }
+    .rail { grid-column: 1 / -1; flex-direction: row; border-right: 0; border-bottom: 1px solid var(--line); padding: 8px 12px; }
+    .tab { width: auto; } .tab b { margin-left: 4px; } .brand { width: auto; }
+  }
+  @media (max-width: 860px) {
+    .app { display: block; height: auto; }
+    .top { position: sticky; top: 0; z-index: 4; height: 52px; background: var(--bg); }
+    .file { display: none; } .state { flex: 1; justify-content: flex-end; }
+    .rail { overflow-x: auto; position: sticky; top: 52px; z-index: 3; background: var(--bg); }
+    .tab svg { display: none; }
+    .side { border-left: 0; border-bottom: 1px solid var(--line); padding: 20px 16px; }
+    .app { display: flex; flex-direction: column; } .top { order: 0; } .rail { order: 1; } .side { order: 2; } .content { order: 3; overflow: visible; }
+    .page { padding: 24px 16px 56px; } .head { flex-wrap: wrap; }
+    .group, .item { grid-template-columns: minmax(0, 1fr); gap: 10px; } .item .control { justify-content: flex-start; }
+    .cols { grid-template-columns: minmax(0, 1fr); } .link { grid-template-columns: minmax(0, 1fr) 28px; } .link .field:nth-child(2) { grid-row: 2; }
+    .det { grid-template-columns: minmax(0, 1fr) auto; } .det .val { grid-column: 1 / -1; grid-row: 2; } .det input[type=text] { grid-column: 1 / -1; grid-row: 3; }
+    .acts .mv, .grip, .dur { display: none; } .acts { opacity: 1; } kbd { display: none; }
+  }
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 </style>
 </head>
 <body>
-<header>
-  <h1>rigcord</h1>
-  <div class="where" id="path"></div>
-  <div id="status" role="status"></div>
-  <button class="gold" id="save">Save settings</button>
-</header>
-<main>
-  <div>
-    <section class="board">
-      <h2>Rotation</h2>
-      <p class="lede">Your profile shows one card at a time, in this order, then starts over. Open a card to change what it says.</p>
-      <div id="slots"></div>
-      <div class="adder">
-        <div class="label">Add a card</div>
-        <div class="chips" id="presets" style="margin-top:0"></div>
-      </div>
-    </section>
-
-    <details class="board" id="links-board">
-      <summary><h2>Profile buttons</h2><span id="links-count"></span></summary>
-      <p class="lede">Up to two links that sit under every card.</p>
-      <div id="links"></div>
-      <button id="add-link">Add a button</button>
-    </details>
-
-    <details class="board">
-      <summary><h2>What was detected</h2><span id="fields-count"></span></summary>
-      <p class="lede">Replace anything that was read wrongly, or hide it from every card. The terminal is the usual one to fix: it is whatever started rigcord.</p>
-      <table id="fields"></table>
-    </details>
-
-    <details class="board" id="discord-board">
-      <summary><h2>Discord connection</h2><span id="discord-state"></span></summary>
-      <div class="stack">
-        <div><label for="client_id">Your Discord application ID</label><input type="text" id="client_id" inputmode="numeric" placeholder="18 or 19 digits, from the Discord developer portal"></div>
-        <div><label for="icon_base_url">Address the icons are published at</label><input type="text" id="icon_base_url" placeholder="https://…"></div>
-        <label class="check"><input type="checkbox" id="legacy_apps"> Where a logo cannot be shown, fall back to the original FetchCord's artwork</label>
-        <div><label for="fastfetch">fastfetch program (empty uses built-in detection only)</label><input type="text" id="fastfetch"></div>
-      </div>
-    </details>
-  </div>
-
-  <aside>
-    <section class="board">
-      <h2>On your profile</h2>
-      <p class="lede" id="loop"></p>
-      <div class="strip" id="strip"></div>
-      <div id="screen"></div>
-    </section>
+<div class="app">
+  <header class="top">
+    <div class="brand"><i></i>rigcord</div>
+    <div class="file" id="file"></div>
+    <div class="state" id="state" role="status"><span></span></div>
+    <button class="btn primary" id="save">Save changes <kbd id="save-key"></kbd></button>
+  </header>
+  <nav class="rail" id="rail" aria-label="Settings"></nav>
+  <main class="content"><div class="page" id="page"></div></main>
+  <aside class="side" aria-label="Live preview">
+    <header><h3>Live preview</h3>
+      <button class="btn ghost icon" id="prev" aria-label="Previous card"></button>
+      <button class="btn ghost icon" id="next" aria-label="Next card"></button></header>
+    <p class="sum" id="sum"></p>
+    <div class="strip" id="strip"></div>
+    <div id="stage"></div>
+    <div class="notes" id="notes"></div>
   </aside>
-</main>
+</div>
 <script>
 const TOKEN = "__TOKEN__";
 const $ = id => document.getElementById(id);
 let state, cfg, shown = { cards: [], skipped: [], warnings: [] };
-let open = 0, focused = null, timer = null, latest = 0;
+let tab = "rotation", sel = 0, focused = null, timer = null, latest = 0, menuOpen = false, dragFrom = null;
+
+// Icons are fixed markup written here, never built from data.
+const ICONS = {
+  rotation: '<path d="M2.5 4.5h11M2.5 8h11M2.5 11.5h7"/>',
+  buttons: '<rect x="2" y="5" width="12" height="6" rx="2"/><path d="M6 8h4"/>',
+  detected: '<circle cx="7" cy="7" r="4.2"/><path d="M10.2 10.2 13.5 13.5"/>',
+  connection: '<path d="M6.5 9.5 9.5 6.5M7 4.6l.9-.9a2.6 2.6 0 0 1 3.7 3.7l-.9.9M9 11.4l-.9.9a2.6 2.6 0 0 1-3.7-3.7l.9-.9"/>',
+  plus: '<path d="M8 3.5v9M3.5 8h9"/>', up: '<path d="M8 12.5v-9M4.5 7 8 3.5 11.5 7"/>', down: '<path d="M8 3.5v9M4.5 9 8 12.5 11.5 9"/>',
+  x: '<path d="M4.5 4.5l7 7M11.5 4.5l-7 7"/>', left: '<path d="M9.5 4 5.5 8l4 4"/>', right: '<path d="M6.5 4l4 4-4 4"/>',
+  chevron: '<path d="M6 4l4 4-4 4"/>', copy: '<rect x="5.5" y="5.5" width="7" height="7" rx="1.5"/><path d="M3.5 10.5v-6a1 1 0 0 1 1-1h6"/>',
+  grip: '<circle cx="6" cy="4" r=".9"/><circle cx="10" cy="4" r=".9"/><circle cx="6" cy="8" r=".9"/><circle cx="10" cy="8" r=".9"/><circle cx="6" cy="12" r=".9"/><circle cx="10" cy="12" r=".9"/>',
+  alert: '<path d="M8 2.8 14 13H2L8 2.8zM8 6.8v3M8 11.6v.1"/>',
+  pad: '<path d="M4.2 4.5h7.6a2.7 2.7 0 0 1 2.6 2.1l.8 3.6a1.8 1.8 0 0 1-3 1.7L11 10.7H5l-1.2 1.2a1.8 1.8 0 0 1-3-1.7l.8-3.6a2.7 2.7 0 0 1 2.6-2.1z"/>',
+};
+function icon(name) {
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("viewBox", "0 0 16 16"); svg.setAttribute("class", "i"); svg.setAttribute("aria-hidden", "true");
+  svg.innerHTML = ICONS[name];
+  if (name === "grip") svg.style.cssText = "fill:currentColor;stroke:none";
+  return svg;
+}
 
 // Build elements without innerHTML, so detected values can never inject markup.
 function h(tag, props = {}, ...children) {
@@ -206,7 +283,7 @@ function h(tag, props = {}, ...children) {
     if (k.startsWith("on")) el.addEventListener(k.slice(2), v);
     else if (k in el) el[k] = v; else el.setAttribute(k, v);
   }
-  el.append(...children.filter(c => c != null && c !== false));
+  el.append(...children.flat().filter(c => c != null && c !== false));
   return el;
 }
 const put = (el, ...children) => el.replaceChildren(...children.flat().filter(c => c != null && c !== false));
@@ -218,8 +295,8 @@ async function api(path, body) {
   return response.json();
 }
 
-function say(text, kind = "") { $("status").textContent = text; $("status").className = kind; }
-function changed() { say("Not saved yet"); clearTimeout(timer); timer = setTimeout(refresh, 200); }
+function say(text, kind = "") { $("state").className = "state " + kind; $("state").firstChild.textContent = text; $("state").title = text; }
+function changed() { say("Unsaved changes", "dirty"); clearTimeout(timer); timer = setTimeout(refresh, 200); }
 
 // What the server expects: the same shape as the config file.
 function payload() {
@@ -236,154 +313,249 @@ function nameOf(card) {
 }
 const sentFor = n => shown.cards.find(c => c.number === n);
 const skipFor = n => shown.skipped.find(s => s.number === n);
-
-function picture(src, cls, standIn) {
-  if (!src) return null;
-  if (src.startsWith("/")) return h("img", { className: cls, src, alt: "" });
-  return h("div", { className: cls + " stand-in", title: "Artwork stored in the original FetchCord's Discord application" }, standIn);
-}
-
-function iconSelect(value, label, onpick) {
-  const select = h("select", { "aria-label": label, onchange: e => onpick(e.target.value) },
-    h("option", { value: "" }, "no icon"), ...state.fields.map(f => h("option", { value: f }, f)));
-  select.value = value || "";
-  return select;
-}
-
-function editor(card, i) {
-  const line = (key, label) => h("div", {}, h("label", { htmlFor: `${key}-${i}` }, label),
-    h("input", { type: "text", id: `${key}-${i}`, value: card[key] || "",
-      oninput: e => { card[key] = e.target.value; changed(); },
-      onfocus: e => { focused = { input: e.target, card, key }; } }));
-  return h("div", { className: "editor" },
-    h("div", { className: "pair" }, line("details", "First line"), line("state", "Second line")),
-    h("div", { className: "chips", role: "group", "aria-label": "Insert a detected value" },
-      ...state.fields.map(f => h("button", { className: "chip" + (state.detected[f] ? "" : " missing"),
-        title: state.detected[f] || "not detected on this machine",
-        onclick: () => {
-          const target = focused && focused.input.isConnected ? focused : { input: $(`details-${i}`), card, key: "details" };
-          const { input, key } = target, at = input.selectionStart ?? input.value.length;
-          input.value = input.value.slice(0, at) + `{${f}}` + input.value.slice(input.selectionEnd ?? at);
-          target.card[key] = input.value; input.focus(); changed();
-        } }, f))),
-    h("div", { className: "trio" },
-      h("div", {}, h("div", { className: "label" }, "Large icon"), iconSelect(card.large, "Large icon", v => { card.large = v; changed(); })),
-      h("div", {}, h("div", { className: "label" }, "Small icon"), iconSelect(card.small, "Small icon", v => { card.small = v; changed(); })),
-      h("div", {}, h("label", { htmlFor: `secs-${i}` }, "Seconds"),
-        h("input", { type: "number", min: 5, id: `secs-${i}`, value: card.seconds, oninput: e => { card.seconds = e.target.value; changed(); } }))));
-}
-
-function drawSlots() {
-  put($("slots"), cfg.cycle.length ? cfg.cycle.map((card, i) => {
-    const sent = sentFor(i + 1), skip = skipFor(i + 1), a = sent ? sent.activity : {}, pics = a.assets || {};
-    const move = by => { cfg.cycle.splice(i + by, 0, cfg.cycle.splice(i, 1)[0]); open = i + by; drawSlots(); changed(); };
-    const thumb = pics.large_image && pics.large_image.startsWith("/")
-      ? h("img", { className: "thumb", src: pics.large_image, alt: "" }) : h("div", { className: "thumb none" });
-    return h("div", { className: "slot" + (i === open ? " open" : "") + (skip ? " off" : "") },
-      h("div", { className: "slot-row" },
-        h("button", { className: "slot-pick", "aria-expanded": String(i === open),
-          onclick: () => { open = i === open ? -1 : i; focused = null; drawSlots(); drawScreen(); } },
-          h("span", { className: "num" }, String(i + 1)), thumb,
-          h("span", { className: "lines" },
-            h("div", {}, a.details || a.state || nameOf(card)),
-            skip ? h("div", { className: "why" }, "Not shown: " + skip.reason)
-                 : h("div", { className: "second" }, a.details && a.state ? a.state : nameOf(card)))),
-        h("span", { className: "secs" }, `${Number(card.seconds) || 0}s`),
-        h("span", { className: "tools" },
-          h("button", { className: "square", "aria-label": `Move card ${i + 1} up`, title: "Move up", disabled: i === 0, onclick: () => move(-1) }, "↑"),
-          h("button", { className: "square", "aria-label": `Move card ${i + 1} down`, title: "Move down", disabled: i === cfg.cycle.length - 1, onclick: () => move(1) }, "↓"),
-          h("button", { className: "square", "aria-label": `Remove card ${i + 1}`, title: "Remove", onclick: () => {
-            cfg.cycle.splice(i, 1); open = Math.min(open, cfg.cycle.length - 1); drawSlots(); changed(); } }, "✕"))),
-      i === open ? editor(card, i) : null);
-  }) : h("div", { className: "empty" }, "No cards yet. Add one below to have something to show."));
-}
-
-function drawScreen() {
-  const total = cfg.cycle.reduce((sum, c) => sum + (Number(c.seconds) || 0), 0);
-  const live = shown.cards.length;
-  $("loop").textContent = shown.error ? "" : live
-    ? `${live} of ${cfg.cycle.length} cards will show. A full loop takes ${span(total)}.`
-    : "Nothing will show yet.";
-  put($("strip"), cfg.cycle.map((card, i) => h("button", {
-    className: "seg" + (i === open ? " on" : "") + (skipFor(i + 1) ? " off" : ""), style: `flex-grow:${Number(card.seconds) || 1}`,
-    "aria-label": `Card ${i + 1}`, "aria-pressed": String(i === open), title: nameOf(card),
-    onclick: () => { open = i; focused = null; drawSlots(); drawScreen(); } }, String(i + 1))));
-
-  if (shown.error) return put($("screen"), h("div", { className: "fault" }, shown.error));
-  const skip = skipFor(open + 1);
-  const pick = sentFor(open + 1) || (skip ? null : shown.cards[0]);
-  if (!pick) return put($("screen"),
-    h("div", { className: "empty" }, skip ? `Card ${open + 1} is not shown: ${skip.reason}.` : "Add a card to see it here."),
-    warnings());
-  const a = pick.activity, pics = a.assets || {};
-  const s = a.timestamps ? Math.max(0, Math.floor(Date.now() / 1000) - a.timestamps.start) : null;
-  const clock = s == null ? null : `${Math.floor(s / 3600)}:${String(Math.floor(s / 60) % 60).padStart(2, "0")}:${String(s % 60).padStart(2, "0")} elapsed`;
-  const appName = pick.legacy ? "the original app's name" : "your app's name";
-  const roster = a.status_display_type === 2 ? a.details : a.status_display_type === 1 ? a.state : appName;
-  put($("screen"),
-    h("div", { className: "screen" },
-      h("div", { className: "kind" }, "Playing"),
-      h("div", { className: "body" },
-        pics.large_image ? h("div", { className: "pics" }, picture(pics.large_image, "large", "original artwork"), picture(pics.small_image, "small", "")) : null,
-        h("div", { className: "words" },
-          h("div", { className: "app" }, pick.legacy ? "Original FetchCord app" : "Your Discord app"),
-          a.details ? h("div", {}, a.details) : null, a.state ? h("div", {}, a.state) : null,
-          clock ? h("div", { className: "time" }, clock) : null)),
-      a.buttons ? h("div", { className: "links" }, ...a.buttons.map(b => h("span", {}, b.label))) : null),
-    h("p", { className: "roster" }, "In the member list: ", h("b", {}, `Playing ${roster}`)),
-    warnings());
-}
 // "45 seconds", "3 minutes", "2 min 30 s"
 function span(seconds) {
   const m = Math.floor(seconds / 60), s = seconds % 60;
   if (!m) return `${s} seconds`;
   return s ? `${m} min ${s} s` : m === 1 ? "1 minute" : `${m} minutes`;
 }
-const warnings = () => shown.warnings.length ? h("ul", { className: "warn" }, ...shown.warnings.map(w => h("li", {}, w))) : null;
+function select(i) { sel = Math.max(0, Math.min(i, cfg.cycle.length - 1)); focused = null; if (tab === "rotation") drawPage(); drawPreview(); }
 
-function drawLinks() {
-  put($("links"), cfg.button.map((button, i) => h("div", { className: "link-row" },
-    h("div", {}, h("label", { htmlFor: `label-${i}` }, "Text on the button"),
-      h("input", { type: "text", id: `label-${i}`, maxLength: 32, value: button.label, oninput: e => { button.label = e.target.value; changed(); } })),
-    h("div", {}, h("label", { htmlFor: `url-${i}` }, "Where it goes"),
-      h("input", { type: "text", id: `url-${i}`, placeholder: "https://…", value: button.url, oninput: e => { button.url = e.target.value; changed(); } })),
-    h("button", { className: "square", "aria-label": `Remove button ${i + 1}`, title: "Remove", onclick: () => { cfg.button.splice(i, 1); drawLinks(); changed(); } }, "✕"))));
-  $("add-link").disabled = cfg.button.length >= 2;
-  $("links-count").textContent = cfg.button.length ? `${cfg.button.length} of 2 in use` : "none yet";
-}
-
-function drawFields() {
-  put($("fields"), state.fields.map(f => {
-    const hidden = cfg.fields[f] === "";
-    return h("tr", {}, h("td", { className: "name" }, f),
-      h("td", { className: "value", title: state.detected[f] || "" }, state.detected[f] || "not detected"),
-      h("td", {}, h("input", { type: "text", "aria-label": `Replace ${f}`, placeholder: "replace with…", disabled: hidden, value: cfg.fields[f] || "",
-        oninput: e => { if (e.target.value) cfg.fields[f] = e.target.value; else delete cfg.fields[f]; countFields(); changed(); } })),
-      h("td", { className: "hide" }, h("label", { className: "check" },
-        h("input", { type: "checkbox", checked: hidden, onchange: e => {
-          if (e.target.checked) cfg.fields[f] = ""; else delete cfg.fields[f]; drawFields(); changed(); } }), "Hide")));
-  }));
-  countFields();
-}
-function countFields() {
-  const found = state.fields.filter(f => state.detected[f]).length, edits = Object.keys(cfg.fields).length;
-  $("fields-count").textContent = `${found} of ${state.fields.length} found` + (edits ? `, ${edits} changed by you` : "");
-}
-function drawDiscordState() {
-  $("discord-state").textContent = !cfg.client_id ? "no application yet" : !cfg.icon_base_url ? "application set, icons not published" : "ready";
+/* ---------- navigation ---------- */
+function drawRail() {
+  const found = state.fields.filter(f => state.detected[f]).length;
+  const tabs = [
+    ["rotation", "Rotation", String(cfg.cycle.length)],
+    ["buttons", "Profile buttons", cfg.button.length ? String(cfg.button.length) : ""],
+    ["detected", "Detected values", `${found}`],
+    ["connection", "Discord connection", cfg.client_id ? "" : "Set up", !cfg.client_id],
+  ];
+  put($("rail"), tabs.map(([id, label, count, alert]) => h("button", { className: "tab", "aria-current": id === tab ? "page" : "false",
+    onclick: () => { tab = id; menuOpen = false; drawRail(); drawPage(); $("page").parentElement.scrollTop = 0; } },
+    icon(id), label, count ? h("b", { className: alert ? "alert" : "" }, count) : null)));
 }
 
+/* ---------- rotation ---------- */
+// The preview answer is keyed by card number. When cards move, renumber it to
+// match straight away, so rows never show another card's text while waiting.
+function renumber(to) {
+  const fix = list => list.map(x => ({ ...x, number: to(x.number - 1) + 1 })).filter(x => x.number > 0);
+  shown = { ...shown, cards: fix(shown.cards), skipped: fix(shown.skipped) };
+}
+function move(from, to) {
+  if (to < 0 || to >= cfg.cycle.length || from === to) return;
+  const order = cfg.cycle.map((_, i) => i);
+  order.splice(to, 0, order.splice(from, 1)[0]);
+  cfg.cycle.splice(to, 0, cfg.cycle.splice(from, 1)[0]);
+  renumber(old => order.indexOf(old));
+  sel = to; drawPage(); drawPreview(); changed();
+}
+function addCard(card) { cfg.cycle.push(card); sel = cfg.cycle.length - 1; menuOpen = false; drawPage(); drawRail(); changed(); }
+function removeCard(i) { cfg.cycle.splice(i, 1); renumber(old => old === i ? -1 : old > i ? old - 1 : old); sel = Math.max(0, Math.min(sel, cfg.cycle.length - 1)); drawPage(); drawRail(); changed(); }
+
+function rows() {
+  if (!cfg.cycle.length) return h("div", { className: "empty" }, "No cards yet. Add one to start your rotation.");
+  return cfg.cycle.map((card, i) => {
+    const sent = sentFor(i + 1), skip = skipFor(i + 1), a = sent ? sent.activity : {}, art = (a.assets || {}).large_image;
+    const stop = fn => e => { e.stopPropagation(); fn(); };
+    const row = h("div", { className: "row" + (i === sel ? " sel" : "") + (skip ? " off" : ""), draggable: true,
+      onclick: () => select(i),
+      ondragstart: e => { dragFrom = i; e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", String(i)); row.classList.add("dragging"); },
+      ondragend: () => { dragFrom = null; document.querySelectorAll(".row").forEach(r => r.classList.remove("dragging", "before", "after")); },
+      ondragover: e => { if (dragFrom == null) return; e.preventDefault();
+        const below = e.clientY > row.getBoundingClientRect().top + row.offsetHeight / 2;
+        document.querySelectorAll(".row").forEach(r => r.classList.remove("before", "after"));
+        row.classList.add(below ? "after" : "before"); },
+      ondrop: e => { e.preventDefault(); if (dragFrom == null) return;
+        const below = e.clientY > row.getBoundingClientRect().top + row.offsetHeight / 2;
+        let to = below ? i + 1 : i; if (dragFrom < to) to--; const from = dragFrom; dragFrom = null; move(from, to); if (from === to) drawPage(); } },
+      h("span", { className: "grip", title: "Drag to reorder" }, icon("grip")),
+      h("span", { className: "idx num" }, String(i + 1)),
+      art && art.startsWith("/") ? h("img", { className: "pic", src: art, alt: "" }) : h("span", { className: "pic blank" }),
+      h("button", { className: "what", "aria-pressed": String(i === sel), "aria-label": `Card ${i + 1}: ${nameOf(card)}` },
+        h("div", {}, a.details || a.state || nameOf(card)),
+        h("div", { className: "sub" }, skip ? "Not shown: " + skip.reason : a.details && a.state ? a.state : nameOf(card))),
+      h("span", { className: "dur num" }, `${Number(card.seconds) || 0}s`),
+      h("span", { className: "acts" },
+        h("button", { className: "btn ghost icon mv", "aria-label": `Move card ${i + 1} up`, title: "Move up", disabled: i === 0, onclick: stop(() => move(i, i - 1)) }, icon("up")),
+        h("button", { className: "btn ghost icon mv", "aria-label": `Move card ${i + 1} down`, title: "Move down", disabled: i === cfg.cycle.length - 1, onclick: stop(() => move(i, i + 1)) }, icon("down")),
+        h("button", { className: "btn ghost icon danger", "aria-label": `Remove card ${i + 1}`, title: "Remove", onclick: stop(() => removeCard(i)) }, icon("x"))));
+    return row;
+  });
+}
+
+function inspector() {
+  const card = cfg.cycle[sel], i = sel;
+  if (!card) return null;
+  const line = (key, label, hint) => h("label", { className: "field" }, h("span", {}, label),
+    h("input", { type: "text", id: `f-${key}`, value: card[key] || "", placeholder: hint,
+      oninput: e => { card[key] = e.target.value; changed(); }, onfocus: e => { focused = { input: e.target, key }; } }));
+  const pick = (key, label) => {
+    const el = h("select", { onchange: e => { card[key] = e.target.value; changed(); } },
+      h("option", { value: "" }, "None"), state.fields.map(f => h("option", { value: f }, f)));
+    el.value = card[key] || "";
+    return h("label", { className: "field" }, h("span", {}, label), el);
+  };
+  return h("section", { className: "inspector" },
+    h("header", {}, h("h3", {}, `Card ${i + 1}`), h("span", { className: "muted" }, nameOf(card))),
+    h("div", { className: "group" },
+      h("div", { className: "label" }, h("h3", {}, "Text"), h("p", {}, "Two lines. Click a value to insert it where your cursor is.")),
+      h("div", {},
+        h("div", { className: "cols" }, line("details", "First line", "{os}"), line("state", "Second line", "{kernel}")),
+        h("div", { className: "tags", role: "group", "aria-label": "Insert a detected value" },
+          state.fields.map(f => h("button", { className: "tag" + (state.detected[f] ? "" : " none"), title: state.detected[f] || "Not detected on this machine",
+            onclick: () => {
+              const t = focused && focused.input.isConnected ? focused : { input: $("f-details"), key: "details" };
+              const at = t.input.selectionStart ?? t.input.value.length;
+              t.input.value = t.input.value.slice(0, at) + `{${f}}` + t.input.value.slice(t.input.selectionEnd ?? at);
+              card[t.key] = t.input.value; t.input.focus(); t.input.setSelectionRange(at + f.length + 2, at + f.length + 2); changed();
+            } }, f))))),
+    h("div", { className: "group" },
+      h("div", { className: "label" }, h("h3", {}, "Icons"), h("p", {}, "Each shows the logo that matches the value, or a generic icon.")),
+      h("div", { className: "cols" }, pick("large", "Large icon"), pick("small", "Small badge"))),
+    h("details", { className: "more" },
+      h("summary", {}, icon("chevron"), "More options"),
+      h("div", { className: "group" },
+        h("div", { className: "label" }, h("h3", {}, "Duration"), h("p", {}, "How long this card stays up. Five seconds at least.")),
+        h("div", { className: "inline" },
+          h("input", { type: "number", min: 5, "aria-label": "Seconds on screen", value: card.seconds, oninput: e => { card.seconds = e.target.value; changed(); } }),
+          h("span", { className: "muted" }, "seconds"))),
+      h("div", { className: "group" },
+        h("div", { className: "label" }, h("h3", {}, "Card")),
+        h("div", { className: "inline" },
+          h("button", { className: "btn", onclick: () => { cfg.cycle.splice(i + 1, 0, { ...card }); renumber(old => old > i ? old + 1 : old); sel = i + 1; drawPage(); drawRail(); changed(); } }, icon("copy"), "Duplicate"),
+          h("button", { className: "btn danger", onclick: () => removeCard(i) }, icon("x"), "Remove")))));
+}
+
+function pageRotation() {
+  const total = cfg.cycle.reduce((sum, c) => sum + (Number(c.seconds) || 0), 0);
+  return [
+    h("div", { className: "head" },
+      h("div", {}, h("h2", {}, "Rotation"),
+        h("p", {}, cfg.cycle.length ? `${cfg.cycle.length} cards, shown one at a time. A full loop takes ${span(total)}.` : "Your profile shows one card at a time, in order.")),
+      h("div", { className: "menu-wrap" },
+        h("button", { className: "btn", id: "add", "aria-expanded": String(menuOpen), "aria-haspopup": "menu",
+          onclick: e => { e.stopPropagation(); menuOpen = !menuOpen; drawPage(); if (menuOpen) document.querySelector(".menu button").focus(); } }, icon("plus"), "Add card"),
+        menuOpen ? h("div", { className: "menu", role: "menu", onclick: e => e.stopPropagation() },
+          state.presets.map(p => h("button", { role: "menuitem",
+            onclick: () => addCard({ details: p.details, state: p.state, large: p.large, small: p.small, seconds: 30 }) },
+            p.name, h("span", {}, p.details))),
+          h("button", { role: "menuitem", onclick: () => addCard({ details: "", state: "", large: "", small: "", seconds: 30 }) }, "Blank card", h("span", {}, "start from nothing"))) : null)),
+    h("div", { className: "split" }, h("div", { className: "rows", id: "rows" }, rows()), inspector()),
+  ];
+}
+
+/* ---------- other pages ---------- */
+function pageButtons() {
+  return [
+    h("div", { className: "head" }, h("div", {}, h("h2", {}, "Profile buttons"),
+      h("p", {}, "Up to two links that appear under every card, such as your dotfiles or setup page."))),
+    h("div", { className: "list" }, cfg.button.length ? cfg.button.map((b, i) => h("div", { className: "link" },
+      h("label", { className: "field" }, h("span", {}, "Button text"),
+        h("input", { type: "text", maxLength: 32, value: b.label, placeholder: "My dotfiles", oninput: e => { b.label = e.target.value; changed(); } })),
+      h("label", { className: "field" }, h("span", {}, "Link"),
+        h("input", { type: "text", value: b.url, placeholder: "https://", oninput: e => { b.url = e.target.value; changed(); } })),
+      h("button", { className: "btn ghost icon danger", "aria-label": `Remove button ${i + 1}`, title: "Remove",
+        onclick: () => { cfg.button.splice(i, 1); drawPage(); drawRail(); changed(); } }, icon("x"))))
+      : h("div", { className: "empty" }, "No buttons yet.")),
+    h("div", { className: "foot" }, h("button", { className: "btn", disabled: cfg.button.length >= 2,
+      onclick: () => { cfg.button.push({ label: "", url: "https://" }); drawPage(); drawRail(); changed(); } }, icon("plus"),
+      cfg.button.length >= 2 ? "Both buttons are in use" : "Add button")),
+  ];
+}
+
+function pageDetected() {
+  const found = state.fields.filter(f => state.detected[f]).length;
+  return [
+    h("div", { className: "head" }, h("div", {}, h("h2", {}, "Detected values"),
+      h("p", {}, `${found} of ${state.fields.length} values were read from this machine. Replace one that is wrong, or hide it from every card. The terminal is the usual one to fix: it is whatever started rigcord.`))),
+    h("div", { className: "list" }, state.fields.map(f => {
+      const hidden = cfg.fields[f] === "";
+      return h("div", { className: "det" }, h("h3", {}, f),
+        h("div", { className: "val" + (state.detected[f] ? "" : " none"), title: state.detected[f] || "" }, state.detected[f] || "Not detected"),
+        h("input", { type: "text", "aria-label": `Replace ${f}`, placeholder: "Replace with…", disabled: hidden, value: cfg.fields[f] || "",
+          oninput: e => { if (e.target.value) cfg.fields[f] = e.target.value; else delete cfg.fields[f]; changed(); } }),
+        h("label", { className: "hide" }, "Hide", h("span", { className: "switch" },
+          h("input", { type: "checkbox", checked: hidden, "aria-label": `Hide ${f}`, onchange: e => {
+            if (e.target.checked) cfg.fields[f] = ""; else delete cfg.fields[f]; drawPage(); changed(); } }), h("i"))));
+    })),
+  ];
+}
+
+function pageConnection() {
+  const text = (key, hint, mode) => h("input", { type: "text", value: cfg[key], placeholder: hint, inputMode: mode || "text",
+    oninput: e => { cfg[key] = e.target.value.trim(); drawRail(); changed(); } });
+  const item = (title, help, control) => h("div", { className: "item" },
+    h("div", { className: "label" }, h("h3", {}, title), h("p", {}, help)), h("div", { className: "control" }, control));
+  return [
+    h("div", { className: "head" }, h("div", {}, h("h2", {}, "Discord connection"),
+      h("p", {}, "Logos are sent to Discord as image addresses, so they need an application of your own and somewhere public to load from."))),
+    h("div", { className: "list" },
+      item("Application ID", "From the Discord developer portal. Its name becomes the title of your activity.", text("client_id", "18 or 19 digits", "numeric")),
+      item("Icon address", "Where the database's icons folder is published.", text("icon_base_url", "https://")),
+      item("Original artwork", "Where a logo cannot be sent, fall back to the original FetchCord's artwork.",
+        h("span", { className: "switch" }, h("input", { type: "checkbox", checked: cfg.legacy_apps, "aria-label": "Use original artwork as a fallback",
+          onchange: e => { cfg.legacy_apps = e.target.checked; changed(); } }), h("i"))),
+      item("fastfetch program", "Used to read your system. Leave empty to use built-in detection only.", text("fastfetch", "fastfetch"))),
+  ];
+}
+
+function drawPage() {
+  put($("page"), { rotation: pageRotation, buttons: pageButtons, detected: pageDetected, connection: pageConnection }[tab]());
+}
+
+/* ---------- preview ---------- */
+function drawPreview() {
+  const count = cfg.cycle.length, live = shown.cards.length;
+  $("sum").textContent = shown.error ? "Fix the problem below to see your cards."
+    : !count ? "Add a card to see it here."
+    : `Card ${sel + 1} of ${count}, ${nameOf(cfg.cycle[sel])}` + (live < count ? `. ${count - live} will not show.` : "");
+  $("prev").disabled = sel <= 0; $("next").disabled = sel >= count - 1;
+  put($("strip"), cfg.cycle.map((card, i) => h("button", { className: (i === sel ? "on" : "") + (skipFor(i + 1) ? " off" : ""),
+    style: `flex-grow:${Number(card.seconds) || 1}`, "aria-label": `Preview card ${i + 1}`, title: `${i + 1}. ${nameOf(card)}`, onclick: () => select(i) })));
+
+  const notes = [];
+  if (shown.error) notes.push(h("div", { className: "note bad" }, icon("alert"), h("span", {}, shown.error)));
+  for (const w of shown.warnings) notes.push(h("div", { className: "note" }, icon("alert"), h("span", {}, w[0].toUpperCase() + w.slice(1) + ".")));
+  put($("notes"), notes);
+  if (shown.error) return put($("stage"));
+
+  const pick = sentFor(sel + 1), skip = skipFor(sel + 1);
+  const member = (line) => h("div", { className: "member" }, h("div", { className: "avatar" }, icon("pad")),
+    h("div", { className: "who" }, h("b", {}, "You"), h("span", {}, line)));
+  if (!pick) return put($("stage"), h("div", { className: "discord" }, member("Online"),
+    h("div", { className: "activity" }, h("div", { className: "hole" },
+      skip ? `This card will not show: ${skip.reason}.` : "Nothing to show yet."))));
+
+  const a = pick.activity, art = a.assets || {};
+  const image = (src, cls, standIn) => !src ? null : src.startsWith("/") ? h("img", { className: cls, src, alt: "" })
+    : h("div", { className: cls + " standin", title: "Artwork stored in the original FetchCord's Discord application" }, standIn);
+  const s = a.timestamps ? Math.max(0, Math.floor(Date.now() / 1000) - a.timestamps.start) : null;
+  const two = n => String(n).padStart(2, "0");
+  const app = pick.legacy ? "Original FetchCord app" : "Your Discord app";
+  const roster = a.status_display_type === 2 ? a.details : a.status_display_type === 1 ? a.state : app;
+  put($("stage"), h("div", { className: "discord" }, member(`Playing ${roster}`),
+    h("div", { className: "activity" },
+      h("div", { className: "kind" }, "Playing"),
+      h("div", { className: "body" },
+        art.large_image ? h("div", { className: "art" }, image(art.large_image, "big", "original artwork"), image(art.small_image, "mini", "")) : null,
+        h("div", { className: "lines" }, h("div", { className: "name" }, app),
+          a.details ? h("div", {}, a.details) : null, a.state ? h("div", {}, a.state) : null,
+          s == null ? null : h("div", { className: "clock" }, icon("pad"), `${Math.floor(s / 3600)}:${two(Math.floor(s / 60) % 60)}:${two(s % 60)}`))),
+      a.buttons ? h("div", { className: "pills" }, a.buttons.map(b => h("span", {}, b.label))) : null)));
+}
+
+/* ---------- data ---------- */
 async function refresh() {
   const mine = ++latest;
   let result;
   try { result = await api("/api/preview", payload()); }
-  catch (e) { result = { error: "Lost the connection to rigcord. Start `rigcord ui` again and reload this page." }; }
+  catch (e) { result = { error: "Lost the connection to rigcord. Run `rigcord ui` again, then reload this page." }; }
   if (mine !== latest) return; // a newer answer is on its way; don't draw over it
-  shown = result.error ? { cards: [], skipped: [], warnings: [], error: result.error } : result;
-  // Keep the row being typed in as it is; redrawing it would steal the cursor.
-  const typing = document.activeElement && document.activeElement.closest(".editor");
-  if (!typing) drawSlots();
-  drawScreen(); drawDiscordState();
+  shown = result.error ? { cards: [], skipped: [], warnings: [], error: result.error.replace(/\bcycle (\d+)/g, "Card $1") } : result;
+  // Refresh the list without touching the form being typed in.
+  if (tab === "rotation" && $("rows")) put($("rows"), rows());
+  drawPreview(); drawRail();
 }
 
 async function save() {
@@ -391,32 +563,31 @@ async function save() {
   try {
     const result = await api("/api/save", payload());
     await refresh();
-    if (result.error) return say("Not saved. " + result.error, "bad");
-    $("path").textContent = state.path;
-    say("Saved. A running rigcord switches over within one loop.", "good");
+    if (result.error) return say("Not saved: " + result.error.split("\n")[0], "bad");
+    $("file").textContent = state.path;
+    say("Saved. A running rigcord picks it up within one loop.", "ok");
   } catch (e) { say("Not saved: lost the connection to rigcord.", "bad"); }
 }
 
 async function start() {
+  put($("prev"), icon("left")); put($("next"), icon("right"));
+  $("save-key").textContent = /Mac/.test(navigator.platform) ? "⌘S" : "Ctrl S";
   state = await api("/api/state");
   const c = state.config;
   cfg = { client_id: c.client_id || "", icon_base_url: c.icon_base_url || "", legacy_apps: c.legacy_apps, fastfetch: c.fastfetch,
     fields: { ...c.fields }, button: (c.button || []).map(b => ({ ...b })), cycle: c.cycle.map(x => ({ ...x })) };
-  $("path").textContent = state.exists ? state.path : `${state.path} will be created when you save`;
-  for (const id of ["client_id", "icon_base_url", "fastfetch"]) {
-    $(id).value = cfg[id]; $(id).oninput = e => { cfg[id] = e.target.value.trim(); changed(); };
-  }
-  $("legacy_apps").checked = cfg.legacy_apps;
-  $("legacy_apps").onchange = e => { cfg.legacy_apps = e.target.checked; changed(); };
-  put($("presets"), state.presets.map(p => h("button", { className: "chip", onclick: () => {
-    cfg.cycle.push({ details: p.details, state: p.state, large: p.large, small: p.small, seconds: 30 });
-    open = cfg.cycle.length - 1; drawSlots(); changed(); } }, p.name)));
-  $("add-link").onclick = () => { cfg.button.push({ label: "", url: "https://" }); drawLinks(); changed(); };
+  $("file").textContent = state.exists ? state.path : `${state.path} (created when you save)`;
   $("save").onclick = save;
-  if (!cfg.client_id) $("discord-board").open = true;
-  drawLinks(); drawFields(); drawSlots();
+  $("prev").onclick = () => select(sel - 1); $("next").onclick = () => select(sel + 1);
+  document.addEventListener("click", () => { if (menuOpen) { menuOpen = false; drawPage(); } });
+  document.addEventListener("keydown", e => {
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") { e.preventDefault(); save(); }
+    if (e.key === "Escape" && menuOpen) { menuOpen = false; drawPage(); $("add").focus(); }
+  });
+  drawRail(); drawPage(); drawPreview();
   await refresh();
-  say(state.error || state.fastfetch_note || "", state.error ? "bad" : "");
+  if (state.error) say(state.error.split("\n")[0], "bad");
+  else if (state.fastfetch_note) say(state.fastfetch_note[0].toUpperCase() + state.fastfetch_note.slice(1), "");
 }
 start().catch(e => say("Could not load: " + e.message, "bad"));
 </script>
