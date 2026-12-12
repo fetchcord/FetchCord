@@ -1,0 +1,4 @@
+name = "macOS Ventura"
+match = ['\bventura\b', '\bmacos 13\b']
+icon = "macos-ventura.png"
+priority = 1

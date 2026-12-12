@@ -1,0 +1,4 @@
+name = "macOS Catalina"
+match = ['\bcatalina\b', '\b10\.15\b']
+icon = "macos-catalina.png"
+priority = 1

@@ -36,6 +36,23 @@ jobs:
           cargo run --locked -p rigcord -- --dry-run | tee plan.txt
           grep -q '^card 1:' plan.txt
           cargo run --locked -p rigcord -- autostart status
+      - name: Background app
+        shell: bash
+        run: |
+          # Start it, find it through the port it writes down, check that a
+          # second start defers to it, then quit it through the page's token.
+          mkdir apptest
+          cargo build --locked -p rigcord
+          target/debug/rigcord app --background --config apptest/config.toml &
+          for i in $(seq 1 50); do [ -f apptest/running-port ] && break; sleep 0.2; done
+          port=$(cat apptest/running-port)
+          [ "$(curl -fsS "http://127.0.0.1:$port/api/hello")" = "rigcord" ]
+          target/debug/rigcord app --no-open --config apptest/config.toml | grep -q 'already running'
+          token=$(curl -fsS "http://127.0.0.1:$port/" | grep -o 'TOKEN = "[0-9a-f]*"' | grep -o '[0-9a-f]\{32\}')
+          curl -fsS -H "X-Rigcord-Token: $token" "http://127.0.0.1:$port/api/state" | grep -q '"app":true'
+          curl -fsS -X POST -H "X-Rigcord-Token: $token" "http://127.0.0.1:$port/api/quit"
+          wait
+          [ ! -f apptest/running-port ]
 
   lint:
     name: Lint and database check

@@ -1,0 +1,4 @@
+name = "macOS Mojave"
+match = ['\bmojave\b', '\b10\.14\b']
+icon = "macos-mojave.png"
+priority = 1

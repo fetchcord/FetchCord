@@ -29,10 +29,20 @@ pub struct Launch {
 
 impl Launch {
     /// This very binary, with `--config` carried over when one was given.
-    pub fn current(config: Option<&Path>) -> Result<Launch, String> {
-        let program = std::env::current_exe().map_err(|e| format!("cannot find this program's own path: {e}"))?;
+    /// With `app`, the background app (presence plus settings page) is what
+    /// starts at login, without opening the page.
+    pub fn current(config: Option<&Path>, app: bool) -> Result<Launch, String> {
+        // Inside an AppImage our own path is a mount that is gone after we
+        // exit; the AppImage file itself is what must be started.
+        let program = match std::env::var_os("APPIMAGE") {
+            Some(image) => PathBuf::from(image),
+            None => std::env::current_exe().map_err(|e| format!("cannot find this program's own path: {e}"))?,
+        };
         let mut args = Vec::new();
-        if cfg!(windows) {
+        if app {
+            args.push("app".to_owned());
+        }
+        if app || cfg!(windows) {
             args.push("--background".to_owned());
         }
         if let Some(config) = config {

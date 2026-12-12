@@ -1,3 +1,4 @@
 name = "Windows 10"
 match = ['windows 10']
+icon = "windows-10.png"
 app_id = "741949889465942099"

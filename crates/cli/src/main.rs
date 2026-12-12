@@ -24,6 +24,8 @@ rigcord - show your system information as Discord Rich Presence
 
 usage:
   rigcord              run until stopped (Ctrl+C)
+  rigcord app          run in the background and open the settings page;
+                       started again, it reopens the page of the running copy
   rigcord --dry-run    print what would be sent to Discord, then exit
   rigcord report       show what was detected and which icons matched
   rigcord ui           open the settings page in your browser
@@ -38,7 +40,8 @@ options:
                    instead of the built-in one
   --no-open        with `ui`: print the address instead of opening a browser
   --port N         with `ui`: listen on this port instead of a free one
-  --background     on Windows: run without a console window
+  --background     with `app`: do not open the settings page
+                   on Windows: run without a console window
   --version
 ";
 
@@ -52,7 +55,19 @@ fn main() -> ExitCode {
     }
 }
 
+/// Started by a double click rather than from a shell: the windowless
+/// Windows program, a macOS application bundle, or an AppImage.
+fn started_as_app() -> bool {
+    let Ok(exe) = std::env::current_exe() else { return false };
+    let named_app = exe.file_stem().is_some_and(|stem| stem == "rigcord-app");
+    let in_bundle = cfg!(target_os = "macos") && exe.to_string_lossy().contains(".app/Contents/MacOS/");
+    named_app || in_bundle || std::env::var_os("APPIMAGE").is_some()
+}
+
 fn run(mut args: Vec<String>) -> Result<(), String> {
+    if args.is_empty() && started_as_app() {
+        args.push("app".to_owned());
+    }
     let config_path = take_option(&mut args, "--config")?.map(PathBuf::from);
     let db_path = take_option(&mut args, "--db")?.map(PathBuf::from);
     let dry_run = take_flag(&mut args, "--dry-run");
@@ -72,7 +87,7 @@ fn run(mut args: Vec<String>) -> Result<(), String> {
         ["autostart", "enable"] => {
             // Refuse to install a login item that would fail on every login.
             Config::load(config_path.clone())?;
-            let launch = autostart::Launch::current(config_path.as_deref())?;
+            let launch = autostart::Launch::current(config_path.as_deref(), started_as_app())?;
             println!("{}", autostart::enable(&launch)?);
             if let Some(warning) = launch.warning() {
                 eprintln!("{warning}");
@@ -86,7 +101,32 @@ fn run(mut args: Vec<String>) -> Result<(), String> {
                 .or_else(config::default_path)
                 .ok_or("cannot work out where the config file goes; pass --config FILE")?;
             let database = load_database(db_path.as_deref())?;
-            ui::serve(path, &database, db_path.as_deref().filter(|p| p.is_dir()), port, !no_open)
+            ui::serve(path, &database, db_path.as_deref().filter(|p| p.is_dir()), port, !no_open, None)
+        }
+        ["app"] => {
+            let path = config_path
+                .clone()
+                .or_else(config::default_path)
+                .ok_or("cannot work out where the config file goes; pass --config FILE")?;
+            let open = !no_open && !background;
+            // One copy per config: a second start only brings up the page.
+            if let Some(url) = ui::running_instance(&path) {
+                if open {
+                    ui::open_browser(&url);
+                }
+                println!("rigcord is already running: {url}");
+                return Ok(());
+            }
+            let database = load_database(db_path.as_deref())?;
+            let for_presence = load_database(db_path.as_deref())?;
+            // No config file yet is the normal first run: the defaults work.
+            let config = Config::load(Some(path.clone())).unwrap_or_default();
+            let (presence_path, may_update) = (path.clone(), db_path.is_none());
+            println!("rigcord is running in the background; quit it from the settings page");
+            hide_console();
+            std::thread::spawn(move || run_presence(config, Some(presence_path), for_presence, may_update));
+            let app = ui::App { launch_config: config_path };
+            ui::serve(path, &database, db_path.as_deref().filter(|p| p.is_dir()), port, open, Some(app))
         }
         ["report"] => {
             let config = Config::load(config_path)?;
@@ -225,6 +265,11 @@ fn run_presence(
         match Config::load(config_path.clone()) {
             Ok(new) => {
                 config = new;
+                config_error.clear();
+            }
+            // The background app starts before any settings were saved.
+            Err(_) if config_path.as_ref().is_some_and(|path| !path.exists()) => {
+                config = Config::default();
                 config_error.clear();
             }
             Err(e) if e != config_error => {

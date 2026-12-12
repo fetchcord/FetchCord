@@ -46,6 +46,7 @@
   .state::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: transparent; flex: none; }
   .state.dirty::before { background: var(--warn); } .state.ok::before { background: #4cc38a; }
   .state.bad { color: var(--danger); } .state.bad::before { background: var(--danger); }
+  body.gone .app, body.gone main { opacity: .45; pointer-events: none; }
 
   .rail { border-right: 1px solid var(--line); padding: 12px 8px; display: flex; flex-direction: column; gap: 2px; overflow: auto; }
   .tab { display: flex; align-items: center; gap: 10px; width: 100%; height: 32px; padding: 0 10px; border: 0; border-radius: 6px; background: none;
@@ -491,6 +492,22 @@ function pageConnection() {
     h("div", { className: "head" }, h("div", {}, h("h2", {}, "Discord connection"),
       h("p", {}, "rigcord works as it is. Change these only to show your activity under an application name of your own, or to use icons of your own."))),
     h("div", { className: "list" },
+      item("Start at login", "Run rigcord in the background whenever you sign in to this computer.",
+        h("span", { className: "switch" }, h("input", { type: "checkbox", checked: state.autostart, "aria-label": "Start rigcord at login",
+          onchange: async e => {
+            try {
+              const done = await api("/api/autostart/" + (e.target.checked ? "on" : "off"), {});
+              state.autostart = done.autostart;
+              say(done.error || (done.autostart ? "rigcord will start at login" : "rigcord will not start at login"), done.error ? "bad" : "ok");
+            } catch (_) { say("Not changed: lost the connection to rigcord.", "bad"); }
+            drawPage();
+          } }), h("i"))),
+      state.app && item("Running in the background", "rigcord keeps running after you close this page. Open it again to come back here.",
+        h("button", { className: "btn", onclick: async () => {
+          try { await api("/api/quit", {}); } catch (_) {}
+          say("rigcord has quit. You can close this page.", "bad");
+          document.body.classList.add("gone");
+        } }, "Quit rigcord")),
       item("Application ID", "Leave empty to appear as rigcord. An application of your own, from the Discord developer portal, shows its name as the title instead.", text("client_id", state.defaults.client_id, "numeric")),
       item("Icon address", "Leave empty to use rigcord's published icons. Set it to serve a database of your own.", text("icon_base_url", state.defaults.icon_base_url)),
       item("Database updates", "Fetch new entries from the icon address when rigcord starts and once a day.",

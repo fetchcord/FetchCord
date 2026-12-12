@@ -29,6 +29,27 @@ cargo run -p rigcord -- --dry-run  # print what would be sent, then exit
 
 [fastfetch](https://github.com/fastfetch-cli/fastfetch) is used for detection when it is installed. Without it, a built-in fallback covers the basics.
 
+## Running it as a background app
+
+The downloads on the releases page start rigcord as a background app: no
+terminal, no window. Opening it runs the presence and shows the settings page
+in your browser; opening it again brings that page back. The page has a
+**Start at login** switch and a **Quit rigcord** button (both under *Discord
+connection*).
+
+| System  | Download                 | Notes |
+| ------- | ------------------------ | ----- |
+| macOS   | `rigcord-…-darwin.dmg`   | Drag rigcord to Applications. It is not signed with an Apple developer certificate, so the first time, right-click it and choose **Open**. It has no Dock icon. |
+| Windows | `rigcord-…-msvc.zip`     | Double-click `rigcord-app.exe`. `rigcord.exe` is the same program for use in a terminal. |
+| Linux   | `rigcord-…-x86_64.AppImage` | Make it executable and open it. |
+
+From a terminal the same thing is `rigcord app` (add `--background` to skip
+opening the page). Plain `rigcord` still runs in the foreground until Ctrl+C.
+
+Without fastfetch installed, rigcord asks the system itself: on macOS and
+Windows it finds the model, GPU, displays and battery as well as the basics.
+With fastfetch it also knows the terminal, package count and more.
+
 ## Starting at login
 
 Install the binary somewhere permanent first, then turn autostart on:

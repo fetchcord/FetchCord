@@ -34,19 +34,52 @@ jobs:
           name="rigcord-${GITHUB_REF_NAME}-${{ matrix.target }}"
           mkdir "$name"
           cp README.md LICENSE db/icons/NOTICE.md "$name/"
+          out="target/${{ matrix.target }}/release"
           if [ "${{ runner.os }}" = "Windows" ]; then
-            cp "target/${{ matrix.target }}/release/rigcord.exe" "$name/"
+            # rigcord-app.exe is the one to double-click: it has no console.
+            cp "$out/rigcord.exe" "$out/rigcord-app.exe" "$name/"
             7z a "$name.zip" "$name" > /dev/null
           else
-            cp "target/${{ matrix.target }}/release/rigcord" "$name/"
+            cp "$out/rigcord" "$name/"
             tar -czf "$name.tar.gz" "$name"
           fi
+      - name: macOS application and disk image
+        if: runner.os == 'macOS'
+        run: |
+          name="rigcord-${GITHUB_REF_NAME}-${{ matrix.target }}"
+          app="dmg/rigcord.app"
+          mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
+          cp "target/${{ matrix.target }}/release/rigcord" "$app/Contents/MacOS/rigcord"
+          sed "s/__VERSION__/${GITHUB_REF_NAME#v}/g" packaging/Info.plist > "$app/Contents/Info.plist"
+          mkdir rigcord.iconset
+          for size in 16 32 128 256 512; do
+            sips -z $size $size packaging/rigcord.png --out "rigcord.iconset/icon_${size}x${size}.png" > /dev/null
+            sips -z $((size * 2)) $((size * 2)) packaging/rigcord.png --out "rigcord.iconset/icon_${size}x${size}@2x.png" > /dev/null
+          done
+          iconutil -c icns rigcord.iconset -o "$app/Contents/Resources/rigcord.icns"
+          # Not a Developer ID signature; Apple silicon refuses unsigned code outright.
+          codesign --force --sign - "$app"
+          ln -s /Applications dmg/Applications
+          hdiutil create -volname rigcord -srcfolder dmg -ov -format UDZO "$name.dmg"
+      - name: Linux AppImage
+        if: runner.os == 'Linux'
+        run: |
+          name="rigcord-${GITHUB_REF_NAME}-x86_64"
+          mkdir -p AppDir/usr/bin
+          cp "target/${{ matrix.target }}/release/rigcord" AppDir/usr/bin/rigcord
+          cp packaging/AppRun packaging/rigcord.desktop AppDir/
+          cp packaging/rigcord.png AppDir/rigcord.png
+          curl -fsSL -o appimagetool https://github.com/AppImage/appimagetool/releases/download/1.9.0/appimagetool-x86_64.AppImage
+          chmod +x appimagetool
+          ARCH=x86_64 ./appimagetool --appimage-extract-and-run AppDir "$name.AppImage"
       - uses: actions/upload-artifact@v4
         with:
           name: rigcord-${{ matrix.target }}
           path: |
             rigcord-*.tar.gz
             rigcord-*.zip
+            rigcord-*.dmg
+            rigcord-*.AppImage
           if-no-files-found: error
 
   publish:

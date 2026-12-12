@@ -1,0 +1,4 @@
+name = "macOS Sequoia"
+match = ['\bsequoia\b', '\bmacos 15\b']
+icon = "macos-sequoia.png"
+priority = 1

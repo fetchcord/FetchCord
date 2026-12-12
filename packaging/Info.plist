@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleName</key><string>rigcord</string>
+    <key>CFBundleDisplayName</key><string>rigcord</string>
+    <key>CFBundleIdentifier</key><string>io.github.nyannoying1337.rigcord</string>
+    <key>CFBundleExecutable</key><string>rigcord</string>
+    <key>CFBundleIconFile</key><string>rigcord</string>
+    <key>CFBundlePackageType</key><string>APPL</string>
+    <key>CFBundleShortVersionString</key><string>__VERSION__</string>
+    <key>CFBundleVersion</key><string>__VERSION__</string>
+    <key>LSMinimumSystemVersion</key><string>10.13</string>
+    <!-- A background app: no Dock icon and no menu bar. -->
+    <key>LSUIElement</key><true/>
+</dict>
+</plist>

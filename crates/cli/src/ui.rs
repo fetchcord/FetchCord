@@ -6,7 +6,7 @@
 //! only the page itself is given, and refuses requests addressed to any other
 //! host name.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
@@ -15,6 +15,7 @@ use probe::{Field, Probe, Snapshot};
 use serde_json::{json, Value};
 use tiny_http::{Header, Method, Request, Response, Server};
 
+use crate::autostart;
 use crate::config::{Config, PRESETS};
 use crate::presence;
 
@@ -37,7 +38,34 @@ struct Ui<'a> {
     hosts: [String; 2],
     /// What was last detected, before the config's overrides.
     detected: RefCell<Snapshot>,
+    /// Set when this server belongs to the background app, not `rigcord ui`.
+    app: Option<App>,
+    /// Set by the page's Quit button; the serve loop stops after replying.
+    quit: Cell<bool>,
 }
+
+/// What the background app adds to the settings page: it can be quit from
+/// there, and a second launch finds it through the port it wrote down.
+pub struct App {
+    /// The `--config` the app was started with, to carry into autostart.
+    pub launch_config: Option<PathBuf>,
+}
+
+/// Where a running app notes its port, next to the config file.
+fn port_file(config_path: &Path) -> PathBuf {
+    config_path.with_file_name("running-port")
+}
+
+/// The settings address of an app that is already running for this config.
+pub fn running_instance(config_path: &Path) -> Option<String> {
+    let port: u16 = std::fs::read_to_string(port_file(config_path)).ok()?.trim().parse().ok()?;
+    let url = format!("http://127.0.0.1:{port}/");
+    let agent = ureq::AgentBuilder::new().timeout(std::time::Duration::from_secs(2)).build();
+    let answer = agent.get(&format!("{url}api/hello")).call().ok()?.into_string().ok()?;
+    (answer == HELLO).then_some(url)
+}
+
+const HELLO: &str = "rigcord";
 
 type Reply = Response<std::io::Cursor<Vec<u8>>>;
 
@@ -47,6 +75,7 @@ pub fn serve(
     db_dir: Option<&Path>,
     port: u16,
     open: bool,
+    app: Option<App>,
 ) -> Result<(), String> {
     let server = Server::http(("127.0.0.1", port)).map_err(|e| format!("could not start: {e}"))?;
     let port = server.server_addr().to_ip().map(|a| a.port()).ok_or("could not find the port")?;
@@ -59,15 +88,31 @@ pub fn serve(
         token: new_token(),
         hosts: [format!("127.0.0.1:{port}"), format!("localhost:{port}")],
         detected: RefCell::new(Snapshot::default()),
+        app,
+        quit: Cell::new(false),
     };
 
-    println!("settings page: {url}\npress Ctrl+C to close it");
+    let note = ui.app.is_some().then(|| port_file(&ui.config_path));
+    if let Some(note) = &note {
+        if let Some(parent) = note.parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        let _ = std::fs::write(note, port.to_string());
+    } else {
+        println!("settings page: {url}\npress Ctrl+C to close it");
+    }
     if open {
         open_browser(&url);
     }
     for mut request in server.incoming_requests() {
         let reply = ui.handle(&mut request);
         let _ = request.respond(reply);
+        if ui.quit.get() {
+            break;
+        }
+    }
+    if let Some(note) = &note {
+        let _ = std::fs::remove_file(note);
     }
     Ok(())
 }
@@ -89,7 +134,22 @@ impl Ui<'_> {
                 data(PAGE.replace("__TOKEN__", &self.token).into_bytes(), "text/html; charset=utf-8")
             }
             (Method::Get, _) if path.starts_with("/icons/") => self.icon(&path[1..]),
+            // Lets a second launch recognise a running app; tells nothing else.
+            (Method::Get, "/api/hello") => text(200, HELLO),
             (_, _) if path.starts_with("/api/") && !authorized => text(403, "missing token"),
+            (Method::Post, "/api/quit") if self.app.is_some() => {
+                self.quit.set(true);
+                json_reply(json!({ "error": null }))
+            }
+            (Method::Post, "/api/autostart/on" | "/api/autostart/off") => {
+                let done = if path.ends_with("/on") {
+                    let config = self.app.as_ref().and_then(|app| app.launch_config.as_deref());
+                    autostart::Launch::current(config, self.app.is_some()).and_then(|launch| autostart::enable(&launch))
+                } else {
+                    autostart::disable()
+                };
+                json_reply(json!({ "error": done.err(), "autostart": autostart_enabled() }))
+            }
             (Method::Get, "/api/state") => json_reply(self.state()),
             (Method::Post, "/api/preview" | "/api/save") => {
                 let mut body = String::new();
@@ -135,6 +195,8 @@ impl Ui<'_> {
         *self.detected.borrow_mut() = snapshot;
 
         json!({
+            "app": self.app.is_some(),
+            "autostart": autostart_enabled(),
             "path": self.config_path.display().to_string(),
             "exists": self.config_path.exists(),
             "error": error,
@@ -218,6 +280,10 @@ impl Ui<'_> {
     }
 }
 
+fn autostart_enabled() -> bool {
+    autostart::status().is_ok_and(|said| said.starts_with("enabled"))
+}
+
 fn data(bytes: Vec<u8>, content_type: &str) -> Reply {
     Response::from_data(bytes)
         .with_header(Header::from_bytes("Content-Type", content_type).expect("static header"))
@@ -241,7 +307,7 @@ fn new_token() -> String {
     format!("{:016x}{:016x}", word(), word())
 }
 
-fn open_browser(url: &str) {
+pub fn open_browser(url: &str) {
     let (program, args): (&str, &[&str]) = if cfg!(windows) {
         ("cmd", &["/C", "start", ""])
     } else if cfg!(target_os = "macos") {

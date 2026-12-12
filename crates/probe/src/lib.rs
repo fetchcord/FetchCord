@@ -5,6 +5,7 @@
 
 pub mod fastfetch;
 pub mod native;
+pub mod platform;
 
 use std::collections::BTreeMap;
 use std::fmt;
@@ -158,6 +159,14 @@ impl Probe {
         // Earlier providers win; the native one only fills gaps.
         for (field, value) in native::fields() {
             snapshot.fields.entry(field).or_insert(value);
+        }
+        // Only worth asking the system's slower tools when something they
+        // know is still missing, which is to say when fastfetch is absent.
+        let wanted = [Field::Host, Field::Gpu, Field::Resolution, Field::De];
+        if wanted.iter().any(|field| !snapshot.fields.contains_key(field)) {
+            for (field, value) in platform::fields() {
+                snapshot.fields.entry(field).or_insert(value);
+            }
         }
         snapshot
     }
