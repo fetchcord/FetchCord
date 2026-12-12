@@ -61,5 +61,11 @@ jobs:
       - uses: actions/checkout@v4
       - run: rustup toolchain install stable --profile minimal --component clippy --no-self-update
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      # The service's tests use Node's built-in SQLite, which needs Node 22+.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: /specs service tests
+        run: node --test service/specs/test/
       # Every entry parses, every pattern compiles, every icon exists.
       - run: cargo run --locked -p db --bin dbc -- check

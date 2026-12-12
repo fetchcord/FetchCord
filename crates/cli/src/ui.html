@@ -154,6 +154,13 @@
   .det { display: grid; grid-template-columns: 124px minmax(0, 1fr) minmax(0, 1fr) auto; gap: 16px; align-items: center; min-height: 48px; padding: 8px 0; border-bottom: 1px solid var(--line); }
   .det .val { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .det .val.none { color: var(--faint); }
+  .det .pick { grid-column: 2 / -1; display: flex; flex-direction: column; gap: 6px; padding-bottom: 6px; }
+  .det .pick .opt { display: flex; align-items: center; gap: 8px; font-size: 13px; cursor: pointer; min-width: 0; }
+  .det .pick .opt span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .det .pick .opt input { width: 14px; height: 14px; margin: 0; flex: none; accent-color: var(--accent); }
+  .det .pick .opt.virt span { color: var(--muted); }
+  .det .pick em { font-style: normal; font-size: 11px; color: var(--faint); border: 1px solid var(--line); border-radius: 4px; padding: 0 5px; flex: none; }
+  .det .pick p { margin: 0; font-size: 12px; color: var(--faint); }
   .det .hide { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 12px; }
   .foot { margin-top: 16px; }
 
@@ -224,7 +231,7 @@
     .page { padding: 24px 16px 56px; } .head { flex-wrap: wrap; }
     .group, .item { grid-template-columns: minmax(0, 1fr); gap: 10px; } .item .control { justify-content: flex-start; }
     .cols { grid-template-columns: minmax(0, 1fr); } .link { grid-template-columns: minmax(0, 1fr) 28px; } .link .field:nth-child(2) { grid-row: 2; }
-    .det { grid-template-columns: minmax(0, 1fr) auto; } .det .val { grid-column: 1 / -1; grid-row: 2; } .det input[type=text] { grid-column: 1 / -1; grid-row: 3; }
+    .det { grid-template-columns: minmax(0, 1fr) auto; } .det .pick { grid-column: 1 / -1; } .det .val { grid-column: 1 / -1; grid-row: 2; } .det input[type=text] { grid-column: 1 / -1; grid-row: 3; }
     .acts .mv, .grip, .dur { display: none; } .acts { opacity: 1; } kbd { display: none; }
   }
   @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
@@ -301,8 +308,8 @@ function changed() { say("Unsaved changes", "dirty"); clearTimeout(timer); timer
 
 // What the server expects: the same shape as the config file.
 function payload() {
-  return { client_id: cfg.client_id || null, icon_base_url: cfg.icon_base_url || null, update_database: cfg.update_database, legacy_apps: cfg.legacy_apps,
-    fastfetch: cfg.fastfetch, fields: cfg.fields, button: cfg.button,
+  return { client_id: cfg.client_id || null, icon_base_url: cfg.icon_base_url || null, specs_url: cfg.specs_url || null, specs_name: cfg.specs_name || null, specs_main: cfg.specs_main, update_database: cfg.update_database, legacy_apps: cfg.legacy_apps,
+    fastfetch: cfg.fastfetch, fields: cfg.fields, pick: cfg.pick, button: cfg.button,
     cycle: cfg.cycle.map(c => ({ details: c.details || null, state: c.state || null, large: c.large || null,
       small: c.small || null, seconds: Number(c.seconds) || 0 })) };
 }
@@ -465,6 +472,34 @@ function pageButtons() {
   ];
 }
 
+// Mirrors probe::shown: the ticked ones, else every real one, else all.
+function shownValue(f, list, picked) {
+  if (!list.length) return "";
+  const chosen = list.filter(c => picked.includes(c.text)), real = list.filter(c => !c.virtual);
+  const use = chosen.length ? chosen : real.length ? real : list;
+  if (f === "disk") {   // drives are added up
+    const used = use.reduce((n, c) => n + (c.amount ? c.amount[0] : 0), 0), total = use.reduce((n, c) => n + (c.amount ? c.amount[1] : 0), 0);
+    const gib = 2 ** 30, tib = total >= 1024 * gib;
+    const show = n => tib ? (n / gib / 1024).toFixed(2) + " TiB" : (n / gib).toFixed(1) + " GiB";
+    return total ? `${show(used)} / ${show(total)}` : "";
+  }
+  return [...new Set(use.map(c => c.text))].join(f === "gpu" ? " / " : ", ");
+}
+
+// Sharing with /specs. Looked up once the page is open, and watched while a
+// sign-in is under way in another tab.
+let share = { available: false }, shareTimer;
+async function shareLoad(action) {
+  try {
+    share = await api("/api/share" + (action ? "/" + action : ""), action ? {} : undefined);
+    if (share.error) say(share.error, "bad");
+  } catch (_) { share = { ...share, busy: false }; say("Lost the connection to rigcord.", "bad"); }
+  clearTimeout(shareTimer);
+  if (share.state === "pending") shareTimer = setTimeout(() => shareLoad(), 3000);
+  if (tab === "connection") drawPage();
+}
+function shareAct(action) { share.busy = true; drawPage(); shareLoad(action); }
+
 function pageDetected() {
   const found = state.fields.filter(f => state.detected[f]).length;
   return [
@@ -472,13 +507,30 @@ function pageDetected() {
       h("p", {}, `${found} of ${state.fields.length} values were read from this machine. Replace one that is wrong, or hide it from every card. The terminal is the usual one to fix: it is whatever started rigcord.`))),
     h("div", { className: "list" }, state.fields.map(f => {
       const hidden = cfg.fields[f] === "";
-      return h("div", { className: "det" }, h("h3", {}, f),
-        h("div", { className: "val" + (state.detected[f] ? "" : " none"), title: state.detected[f] || "" }, state.detected[f] || "Not detected"),
+      const list = state.choices[f] || [], picked = cfg.pick[f] || [];
+      // Several of one thing (GPUs, displays): tick the ones to show. With
+      // none ticked rigcord shows every real one and skips the virtual ones.
+      const picker = list.length > 1 && h("div", { className: "pick", role: "group", "aria-label": `Which ${f} to show` },
+        list.map(c => h("label", { className: "opt" + (c.virtual ? " virt" : "") },
+          h("input", { type: "checkbox", checked: picked.includes(c.text), disabled: hidden || !!cfg.fields[f], onchange: e => {
+            const next = new Set(cfg.pick[f] || []);
+            if (e.target.checked) next.add(c.text); else next.delete(c.text);
+            if (next.size) cfg.pick[f] = [...next]; else delete cfg.pick[f];
+            drawPage(); changed(); } }),
+          h("span", {}, f === "disk" ? `${c.text}  (${c.name})` : c.name ? `${c.name}: ${c.text}` : c.text),
+          c.virtual && h("em", {}, f === "disk" ? "left out" : "virtual"))),
+        h("p", {}, f === "disk"
+          ? (picked.length ? "Adding up only the ticked drives." : "Nothing ticked: adding up every built-in drive. Removable, read-only and small system partitions are left out.")
+          : (picked.length ? "Showing only the ticked ones." : "Nothing ticked: showing every real one, virtual ones left out.")));
+      const value = shownValue(f, list, picked) || state.detected[f];
+      return h("div", { className: "det" + (picker ? " many" : "") }, h("h3", {}, f),
+        h("div", { className: "val" + (value ? "" : " none"), title: value || "" }, value || "Not detected"),
         h("input", { type: "text", "aria-label": `Replace ${f}`, placeholder: "Replace with…", disabled: hidden, value: cfg.fields[f] || "",
           oninput: e => { if (e.target.value) cfg.fields[f] = e.target.value; else delete cfg.fields[f]; changed(); } }),
         h("label", { className: "hide" }, "Hide", h("span", { className: "switch" },
           h("input", { type: "checkbox", checked: hidden, "aria-label": `Hide ${f}`, onchange: e => {
-            if (e.target.checked) cfg.fields[f] = ""; else delete cfg.fields[f]; drawPage(); changed(); } }), h("i"))));
+            if (e.target.checked) cfg.fields[f] = ""; else delete cfg.fields[f]; drawPage(); changed(); } }), h("i"))),
+        picker);
     })),
   ];
 }
@@ -502,6 +554,17 @@ function pageConnection() {
             } catch (_) { say("Not changed: lost the connection to rigcord.", "bad"); }
             drawPage();
           } }), h("i"))),
+      share.available && item("Answer /specs",
+        share.state === "linked" ? `Linked. While rigcord runs, typing /specs in Discord posts this computer in full: every drive, GPU and display, read at that moment. Nothing is stored anywhere else; unlinking just forgets the link here.`
+          : share.state === "pending" ? "Finish signing in to Discord in the browser tab that opened."
+          : "Lets you type /specs in Discord to post this computer's hardware in full. Off until you link. rigcord then posts the card itself when you ask; no hardware details or account are stored on any server.",
+        h("button", { className: "btn", disabled: share.busy, onclick: () => shareAct(share.state === "off" ? "link" : "unlink") },
+          share.state === "linked" ? "Unlink" : share.state === "pending" ? "Cancel" : "Link Discord")),
+      share.available && share.state === "linked" && item("Name on the card", "What this computer is called on its card and in the command's list. Avoid your real name.",
+        text("specs_name", share.name)),
+      share.available && share.state === "linked" && item("Default computer", "With rigcord running on several computers, a plain /specs is answered by this one.",
+        h("span", { className: "switch" }, h("input", { type: "checkbox", checked: cfg.specs_main, "aria-label": "Answer a plain /specs from this computer",
+          onchange: e => { cfg.specs_main = e.target.checked; changed(); } }), h("i"))),
       state.app && item("Running in the background", "rigcord keeps running after you close this page. Open it again to come back here.",
         h("button", { className: "btn", onclick: async () => {
           try { await api("/api/quit", {}); } catch (_) {}
@@ -594,8 +657,8 @@ async function start() {
   $("save-key").textContent = /Mac/.test(navigator.platform) ? "⌘S" : "Ctrl S";
   state = await api("/api/state");
   const c = state.config;
-  cfg = { client_id: c.client_id || "", icon_base_url: c.icon_base_url || "", update_database: c.update_database, legacy_apps: c.legacy_apps, fastfetch: c.fastfetch,
-    fields: { ...c.fields }, button: (c.button || []).map(b => ({ ...b })), cycle: c.cycle.map(x => ({ ...x })) };
+  cfg = { client_id: c.client_id || "", icon_base_url: c.icon_base_url || "", specs_url: c.specs_url || "", specs_name: c.specs_name || "", specs_main: !!c.specs_main, update_database: c.update_database, legacy_apps: c.legacy_apps, fastfetch: c.fastfetch,
+    fields: { ...c.fields }, pick: Object.fromEntries(Object.entries(c.pick || {}).map(([k, v]) => [k, [...v]])), button: (c.button || []).map(b => ({ ...b })), cycle: c.cycle.map(x => ({ ...x })) };
   $("file").textContent = state.exists ? state.path : `${state.path} (created when you save)`;
   $("save").onclick = save;
   $("prev").onclick = () => select(sel - 1); $("next").onclick = () => select(sel + 1);
@@ -606,6 +669,7 @@ async function start() {
   });
   drawRail(); drawPage(); drawPreview();
   await refresh();
+  shareLoad();
   if (state.error) say(state.error.split("\n")[0], "bad");
   else if (state.fastfetch_note) say(state.fastfetch_note[0].toUpperCase() + state.fastfetch_note.slice(1), "");
 }

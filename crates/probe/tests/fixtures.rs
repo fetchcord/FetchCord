@@ -39,7 +39,7 @@ fn linux() {
             (Field::Chassis, "Desktop"),
             (Field::Resolution, "2560x1440 @ 240 Hz, 2560x1440 @ 200 Hz"),
             // Battery is an empty list here, so the field is absent.
-            (Field::Disk, "833.3 GiB / 931.0 GiB"),
+            (Field::Disk, "4.84 TiB / 5.90 TiB"),
         ],
     );
 }
@@ -62,7 +62,7 @@ fn windows() {
             (Field::Host, "MS-7E12"),
             (Field::Chassis, "Desktop"),
             (Field::Resolution, "2560x1440 @ 165 Hz, 1920x1080 @ 60 Hz"),
-            (Field::Disk, "697.6 GiB / 930.4 GiB"),
+            (Field::Disk, "1.68 TiB / 2.73 TiB"),
         ],
     );
 }
@@ -117,4 +117,35 @@ fn orders_and_dedupes_gpus() {
     ]}]"#;
     let fields = fastfetch::parse(json).unwrap();
     assert_eq!(fields[&Field::Gpu], "NVIDIA GeForce RTX 4070 / Intel UHD Graphics 770");
+}
+
+#[test]
+fn every_built_in_drive_is_added_up() {
+    const GIB: u64 = 1 << 30;
+    let drive = |mount: &str, used: u64, total: u64, kind: &str| {
+        format!(
+            r#"{{"mountpoint":"{}","bytes":{{"used":{},"total":{}}},"volumeType":["{kind}"]}}"#,
+            mount.replace('\\', "\\\\"),
+            used * GIB,
+            total * GIB
+        )
+    };
+    let json = format!(
+        r#"[{{"type":"Disk","result":[{},{},{},{},{},{}]}}]"#,
+        drive("C:\\", 200, 500, "Regular"),
+        drive("D:\\", 1000, 2000, "Regular"),
+        drive("E:\\", 300, 4000, "Regular"),
+        drive("F:\\", 10, 64, "External"),
+        // The same filesystem mounted twice, as btrfs subvolumes are.
+        drive("G:\\", 300, 4000, "Regular"),
+        drive("H:\\", 1, 2, "Regular"),
+    );
+    let (fields, choices) = probe::fastfetch::parse_all(&json).unwrap();
+    assert_eq!(fields[&Field::Disk], "1.46 TiB / 6.35 TiB");
+    let drives = &choices[&Field::Disk];
+    assert_eq!(drives.iter().map(|d| d.text.as_str()).collect::<Vec<_>>(), ["C:\\", "D:\\", "E:\\", "F:\\", "H:\\"]);
+    assert!(drives[3].is_virtual && drives[4].is_virtual);
+
+    let picked = ["C:\\".to_owned(), "F:\\".to_owned()];
+    assert_eq!(probe::shown(Field::Disk, drives, &picked).as_deref(), Some("210.0 GiB / 564.0 GiB"));
 }

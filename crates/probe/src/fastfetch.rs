@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::Value;
 
-use crate::{clean_cpu, format_usage, Field, Fields};
+use crate::{clean_cpu, drives, format_usage, is_virtual, shown, Choice, Choices, Field, Fields};
 
 /// Modules requested from fastfetch.
 pub const MODULES: [&str; 16] = [
@@ -87,8 +87,14 @@ pub fn run(binary: &str, timeout: Duration) -> Result<String, RunError> {
 
 /// Map fastfetch's JSON output to display strings.
 pub fn parse(json: &str) -> Result<Fields, serde_json::Error> {
+    parse_all(json).map(|(fields, _)| fields)
+}
+
+/// The same, with each GPU and display listed on its own as well.
+pub fn parse_all(json: &str) -> Result<(Fields, Choices), serde_json::Error> {
     let modules: Vec<Value> = serde_json::from_str(json)?;
     let mut fields = Fields::new();
+    let mut choices = Choices::new();
     let mut board = None;
 
     for module in &modules {
@@ -97,7 +103,7 @@ pub fn parse(json: &str) -> Result<Fields, serde_json::Error> {
             "OS" => first_str(result, &["prettyName", "name"]).map(|s| (Field::Os, s.to_owned())),
             "Kernel" => kernel(result).map(|s| (Field::Kernel, s)),
             "CPU" => text(&result["cpu"]).map(|s| (Field::Cpu, clean_cpu(s))),
-            "GPU" => gpus(result).map(|s| (Field::Gpu, s)),
+            "GPU" => several(Field::Gpu, gpus(result), &mut choices),
             "Memory" => usage(result["used"].as_u64(), result["total"].as_u64())
                 .map(|s| (Field::Memory, s)),
             "Packages" => result["all"]
@@ -114,9 +120,9 @@ pub fn parse(json: &str) -> Result<Fields, serde_json::Error> {
                 None
             }
             "Chassis" => text(&result["type"]).map(|s| (Field::Chassis, s.to_owned())),
-            "Display" => displays(result).map(|s| (Field::Resolution, s)),
+            "Display" => several(Field::Resolution, displays(result), &mut choices),
             "Battery" => battery(result).map(|s| (Field::Battery, s)),
-            "Disk" => disk(result).map(|s| (Field::Disk, s)),
+            "Disk" => several(Field::Disk, disks(result), &mut choices),
             _ => None,
         };
         if let Some((field, value)) = value {
@@ -128,7 +134,14 @@ pub fn parse(json: &str) -> Result<Fields, serde_json::Error> {
     if let Some(board) = board {
         fields.entry(Field::Host).or_insert(board);
     }
-    Ok(fields)
+    Ok((fields, choices))
+}
+
+/// Record a field's separate items and return what it shows by default.
+fn several(field: Field, list: Vec<Choice>, choices: &mut Choices) -> Option<(Field, String)> {
+    let value = shown(field, &list, &[])?;
+    choices.insert(field, list);
+    Some((field, value))
 }
 
 /// A non-empty string, trimmed.
@@ -152,9 +165,11 @@ fn kernel(result: &Value) -> Option<String> {
 
 /// GPUs joined with " / ", discrete ones first: that is the one people mean
 /// when a laptop also has an integrated GPU.
-fn gpus(result: &Value) -> Option<String> {
+fn gpus(result: &Value) -> Vec<Choice> {
     let mut gpus: Vec<(bool, String)> = result
-        .as_array()?
+        .as_array()
+        .map(Vec::as_slice)
+        .unwrap_or_default()
         .iter()
         .filter_map(|gpu| {
             let name = text(&gpu["name"])?;
@@ -171,8 +186,7 @@ fn gpus(result: &Value) -> Option<String> {
         .collect();
     gpus.sort_by_key(|(integrated, _)| *integrated); // stable: keeps fastfetch's order otherwise
     gpus.dedup();
-    let names: Vec<String> = gpus.into_iter().map(|(_, name)| name).collect();
-    (!names.is_empty()).then(|| names.join(" / "))
+    gpus.into_iter().map(|(_, name)| Choice { is_virtual: is_virtual(&name), text: name, name: None, amount: None }).collect()
 }
 
 fn usage(used: Option<u64>, total: Option<u64>) -> Option<String> {
@@ -196,9 +210,11 @@ fn window_manager(result: &Value) -> Option<String> {
 }
 
 /// "2560x1440 @ 200 Hz", primary display first.
-fn displays(result: &Value) -> Option<String> {
-    let mut displays: Vec<(bool, String)> = result
-        .as_array()?
+fn displays(result: &Value) -> Vec<Choice> {
+    let mut displays: Vec<(bool, Choice)> = result
+        .as_array()
+        .map(Vec::as_slice)
+        .unwrap_or_default()
         .iter()
         .filter_map(|display| {
             let output = &display["output"];
@@ -207,12 +223,13 @@ fn displays(result: &Value) -> Option<String> {
                 Some(hz) => format!("{width}x{height} @ {} Hz", hz.round()),
                 None => format!("{width}x{height}"),
             };
-            Some((display["primary"] != true, size))
+            let name = text(&display["name"]).map(str::to_owned);
+            let is_virtual = name.as_deref().is_some_and(is_virtual);
+            Some((display["primary"] != true, Choice { text: size, name, is_virtual, amount: None }))
         })
         .collect();
     displays.sort_by_key(|(secondary, _)| *secondary);
-    let sizes: Vec<String> = displays.into_iter().map(|(_, size)| size).collect();
-    (!sizes.is_empty()).then(|| sizes.join(", "))
+    displays.into_iter().map(|(_, choice)| choice).collect()
 }
 
 /// "87% (Discharging)"
@@ -226,17 +243,23 @@ fn battery(result: &Value) -> Option<String> {
 }
 
 /// Usage of the system disk: `/`, else `C:\`, else the first one listed.
-fn disk(result: &Value) -> Option<String> {
-    let disks = result.as_array()?;
-    let system = ["/", "C:\\"]
+fn disks(result: &Value) -> Vec<Choice> {
+    let volumes = result
+        .as_array()
+        .map(Vec::as_slice)
+        .unwrap_or_default()
         .iter()
-        .find_map(|mount| disks.iter().find(|d| d["mountpoint"] == *mount))
-        .or_else(|| disks.first())?;
-    let bytes = &system["bytes"];
-    let total = bytes["total"].as_u64()?;
-    let used = match bytes["used"].as_u64() {
-        Some(used) => used,
-        None => total.checked_sub(bytes["free"].as_u64()?)?,
-    };
-    usage(Some(used), Some(total))
+        .filter_map(|disk| {
+            let bytes = &disk["bytes"];
+            let total = bytes["total"].as_u64()?;
+            let used = match bytes["used"].as_u64() {
+                Some(used) => used,
+                None => total.checked_sub(bytes["free"].as_u64()?)?,
+            };
+            let kinds = disk["volumeType"].as_array().map(Vec::as_slice).unwrap_or_default();
+            let extra = kinds.iter().any(|k| k == "External" || k == "ReadOnly" || k == "Hidden");
+            Some((text(&disk["mountpoint"])?.to_owned(), used, total, extra))
+        })
+        .collect();
+    drives(volumes)
 }

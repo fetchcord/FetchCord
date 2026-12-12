@@ -15,6 +15,9 @@ pub const MIN_SECONDS: u64 = 5;
 pub const DEFAULT_CLIENT_ID: &str = "1581139672741191713";
 /// Where the project publishes `db/icons` and `index.json`.
 pub const DEFAULT_ICON_BASE_URL: &str = "https://nyannoying1337.github.io/rigcord/";
+/// The /specs service everyone shares with unless they run their own. Set to
+/// "" to not offer sharing at all.
+pub const DEFAULT_SPECS_URL: &str = "https://rigcord-specs.nyannoying.workers.dev/";
 
 /// Written by `rigcord init`. Parsing it must give `Config::default()`,
 /// which a test checks, so the file never drifts from the real defaults.
@@ -100,9 +103,24 @@ pub struct Config {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub icon_base_url: Option<String>,
     pub update_database: bool,
+    /// The /specs service to share hardware with, once linked. Absent uses
+    /// the built-in one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub specs_url: Option<String>,
+    /// What this computer is called on its /specs card. Absent uses the
+    /// kind of computer ("Desktop", "Laptop").
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub specs_name: Option<String>,
+    /// Answer a plain /specs from this computer when several are running.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub specs_main: bool,
     pub legacy_apps: bool,
     pub fastfetch: String,
     pub fields: BTreeMap<String, String>,
+    /// For a field the machine has several of: which ones to show, by the
+    /// text each is listed with. Empty or absent shows every real one.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub pick: BTreeMap<String, Vec<String>>,
     #[serde(rename = "button", skip_serializing_if = "Vec::is_empty")]
     pub buttons: Vec<Button>,
     #[serde(rename = "cycle")]
@@ -173,9 +191,13 @@ impl Default for Config {
             client_id: None,
             icon_base_url: None,
             update_database: true,
+            specs_url: None,
+            specs_name: None,
+            specs_main: false,
             legacy_apps: false,
             fastfetch: "fastfetch".into(),
             fields: BTreeMap::new(),
+            pick: BTreeMap::new(),
             buttons: Vec::new(),
             cycles: (0..5).map(Cycle::preset).collect(),
         }
@@ -192,6 +214,11 @@ impl Config {
     /// The Discord application to show cards through.
     pub fn client_id(&self) -> &str {
         self.client_id.as_deref().unwrap_or(DEFAULT_CLIENT_ID)
+    }
+
+    /// The /specs service, if there is one to use; always ends in `/`.
+    pub fn specs_base(&self) -> Option<&str> {
+        self.specs_url.as_deref().or(Some(DEFAULT_SPECS_URL)).filter(|url| !url.is_empty())
     }
 
     /// Where icons are loaded from; always ends in `/`.
@@ -231,9 +258,32 @@ impl Config {
                 url.push('/');
             }
         }
+        config.specs_url = config.specs_url.filter(|v| !v.trim().is_empty());
+        config.specs_name = config.specs_name.map(|v| v.trim().to_owned()).filter(|v| !v.is_empty());
+        if config.specs_name.as_ref().is_some_and(|name| name.chars().count() > 32) {
+            errors.push("specs_name must be at most 32 characters".into());
+        }
+        if let Some(url) = &mut config.specs_url {
+            // Plain http only for a service being developed on this machine.
+            if !["https://", "http://127.0.0.1:", "http://localhost:"].iter().any(|start| url.starts_with(start)) {
+                errors.push("specs_url must start with https://".into());
+            }
+            if !url.ends_with('/') {
+                url.push('/');
+            }
+        }
         for name in config.fields.keys() {
             if let Err(e) = name.parse::<Field>() {
                 errors.push(format!("[fields]: {e}"));
+            }
+        }
+        config.pick.retain(|_, picked| !picked.is_empty());
+        for (name, picked) in &config.pick {
+            if !matches!(name.parse::<Field>(), Ok(Field::Gpu | Field::Resolution | Field::Disk)) {
+                errors.push(format!("[pick]: only `gpu`, `resolution` and `disk` can be picked, got `{name}`"));
+            }
+            if picked.len() > 16 || picked.iter().any(|text| text.len() > 200) {
+                errors.push(format!("[pick]: too much listed for `{name}`"));
             }
         }
         if config.buttons.len() > 2 {

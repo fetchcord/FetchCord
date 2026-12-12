@@ -1,0 +1,356 @@
+//! Answering Discord's /specs command from this computer.
+//!
+//! Strictly opt-in, and nothing is stored anywhere but here. Linking gives
+//! this computer a pass: the Discord account ID with the service's signature.
+//! While rigcord runs it keeps one connection to the service open, showing
+//! that pass. When the account's owner types /specs, the service passes the
+//! request down that connection and rigcord posts the card to Discord
+//! itself, read fresh at that moment. The service never sees the hardware.
+
+use std::io::ErrorKind;
+use std::net::TcpStream;
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+
+use db::{Category, Database};
+use probe::{Field, Snapshot};
+use serde_json::{json, Value};
+use tungstenite::client::IntoClientRequest;
+use tungstenite::stream::MaybeTlsStream;
+use tungstenite::{Message, WebSocket};
+
+use crate::config::Config;
+
+const KEEP_ALIVE: Duration = Duration::from_secs(30);
+const RECONNECT: Duration = Duration::from_secs(20);
+const DISCORD: &str = "https://discord.com/api/v10";
+
+pub fn pass_path(config_path: &Path) -> PathBuf {
+    config_path.with_file_name("specs-pass")
+}
+
+fn pass(config_path: &Path) -> Option<String> {
+    let pass = std::fs::read_to_string(pass_path(config_path)).ok()?.trim().to_owned();
+    is_pass(&pass).then_some(pass)
+}
+
+/// A Discord account ID, a dot, and a 64-digit signature.
+pub fn is_pass(text: &str) -> bool {
+    let Some((id, signature)) = text.split_once('.') else { return false };
+    (15..=22).contains(&id.len())
+        && id.bytes().all(|b| b.is_ascii_digit())
+        && signature.len() == 64
+        && signature.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+}
+
+pub fn linked(config_path: &Path) -> bool {
+    pass(config_path).is_some()
+}
+
+fn agent() -> ureq::Agent {
+    ureq::AgentBuilder::new().timeout(Duration::from_secs(10)).redirects(0).build()
+}
+
+/// The Discord sign-in address that ends with the service sending a pass
+/// back to this computer's settings page on `port`. `word` is a one-time
+/// secret the settings page checks when the pass arrives.
+pub fn sign_in_url(base: &str, port: u16, word: &str) -> Result<String, String> {
+    let about = agent().get(&format!("{base}v1/about")).call().map_err(|e| format!("could not reach the service: {e}"))?;
+    let about: Value = serde_json::from_str(&about.into_string().unwrap_or_default()).unwrap_or_default();
+    let client = about["client_id"].as_str().unwrap_or_default();
+    if client.is_empty() || !client.bytes().all(|b| b.is_ascii_digit()) {
+        return Err("the service gave an answer that makes no sense".to_owned());
+    }
+    let redirect = percent(&format!("{base}callback"));
+    Ok(format!(
+        // One approval does both jobs: it says who the user is, and it adds
+        // the commands to their account. Asking for `identify` alone would
+        // replace an earlier approval and take the commands away again.
+        "https://discord.com/oauth2/authorize?client_id={client}&response_type=code&scope=identify%20applications.commands\
+         &integration_type=1&redirect_uri={redirect}&state={port}.{word}&prompt=consent"
+    ))
+}
+
+fn percent(text: &str) -> String {
+    text.bytes()
+        .map(|b| match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => (b as char).to_string(),
+            other => format!("%{other:02X}"),
+        })
+        .collect()
+}
+
+/// Keep the pass, readable by this user only.
+pub fn save_pass(config_path: &Path, pass: &str) -> Result<(), String> {
+    if !is_pass(pass) {
+        return Err("that is not a pass from the service".to_owned());
+    }
+    let path = pass_path(config_path);
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| format!("{}: {e}", parent.display()))?;
+    }
+    write_private(&path, pass).map_err(|e| format!("{}: {e}", path.display()))
+}
+
+#[cfg(unix)]
+fn write_private(path: &Path, text: &str) -> std::io::Result<()> {
+    use std::io::Write;
+    use std::os::unix::fs::OpenOptionsExt;
+    let _ = std::fs::remove_file(path);
+    std::fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(path)?.write_all(text.as_bytes())
+}
+#[cfg(not(unix))]
+fn write_private(path: &Path, text: &str) -> std::io::Result<()> {
+    std::fs::write(path, text) // the user's profile folder is already private on Windows
+}
+
+/// Stop answering /specs from this computer. There is nothing to delete
+/// anywhere else.
+pub fn unlink(config_path: &Path) -> Result<(), String> {
+    match std::fs::remove_file(pass_path(config_path)) {
+        Err(e) if e.kind() != ErrorKind::NotFound => Err(e.to_string()),
+        _ => Ok(()),
+    }
+}
+
+/// What this computer is called on the card and in the command's list. Not
+/// the hostname, which often carries a person's name.
+pub fn name(config: &Config, snapshot: &Snapshot) -> String {
+    let chosen = config.specs_name.as_deref().map(str::trim).filter(|name| !name.is_empty());
+    let name = chosen.or(snapshot.get(Field::Chassis)).unwrap_or("Computer");
+    name.chars().filter(|c| !c.is_control()).take(32).collect()
+}
+
+/// The card: everything on one message, each drive and display on its own line.
+pub fn card(config: &Config, snapshot: &Snapshot, database: &Database) -> Value {
+    let get = |field: Field| snapshot.get(field).map(str::to_owned);
+    let pair = |a: Option<String>, b: Option<String>| -> Option<String> {
+        let parts: Vec<String> = [a, b].into_iter().flatten().collect();
+        (!parts.is_empty()).then(|| parts.join(" · "))
+    };
+    // Each item of a field the machine has several of; empty if it has one,
+    // or if the user replaced the value with text of their own.
+    let list = |field: Field| -> Vec<String> {
+        if snapshot.get(field).is_none() || config.fields.contains_key(field.as_str()) {
+            return Vec::new();
+        }
+        let picked = config.pick.get(field.as_str()).map(Vec::as_slice).unwrap_or_default();
+        let items: Vec<String> = snapshot
+            .choices
+            .get(&field)
+            .map(|choices| probe::selected(choices, picked))
+            .unwrap_or_default()
+            .into_iter()
+            .map(|choice| match (&choice.name, field) {
+                (Some(usage), Field::Disk) => format!("`{}`  {usage}", choice.text),
+                (Some(name), _) => format!("{name}: {}", choice.text),
+                (None, _) => choice.text.clone(),
+            })
+            .collect();
+        if items.len() > 1 { items } else { Vec::new() }
+    };
+    let lines = |field: Field| -> Option<String> {
+        let items = list(field);
+        if items.is_empty() { get(field) } else { Some(items.join("\n")) }
+    };
+    let drives = list(Field::Disk);
+
+    let rows: [(&str, Option<String>, bool); 12] = [
+        ("System", pair(get(Field::Os), get(Field::Kernel)), false),
+        ("Computer", pair(get(Field::Host), get(Field::Chassis)), false),
+        ("Processor", pair(get(Field::Cpu), get(Field::CpuUsage).map(|u| format!("{u} used"))), false),
+        ("Graphics", lines(Field::Gpu), false),
+        ("Memory", pair(get(Field::Memory), get(Field::Swap).map(|s| format!("swap {s}"))), true),
+        ("Storage", get(Field::Disk), true),
+        ("Drives", (!drives.is_empty()).then(|| drives.join("\n")), false),
+        ("Displays", lines(Field::Resolution), false),
+        ("Desktop", pair(get(Field::De), get(Field::Wm)), true),
+        ("Shell", pair(get(Field::Shell), get(Field::Terminal)), true),
+        ("Battery", get(Field::Battery), true),
+        ("Uptime", get(Field::Uptime), true),
+    ];
+    let fields: Vec<Value> = rows
+        .into_iter()
+        .filter_map(|(name, value, inline)| {
+            let value: String = value?.chars().take(1024).collect();
+            Some(json!({ "name": name, "value": value, "inline": inline }))
+        })
+        .collect();
+    let icon = snapshot
+        .get(Field::Os)
+        .and_then(|os| database.lookup(Category::Os, os))
+        .and_then(|entry| entry.icon.as_ref())
+        .map(|icon| json!({ "url": format!("{}{icon}", config.icon_base()) }));
+    json!({
+        "title": name(config, snapshot),
+        "color": 0x7b86f5,
+        "fields": fields,
+        "thumbnail": icon,
+        "footer": { "text": "rigcord" },
+    })
+}
+
+/// Post the card as the answer to one /specs. `token` is the one-time reply
+/// address Discord made for that command; it only ever goes to discord.com.
+fn reply(application: &str, token: &str, card: &Value) -> Result<(), String> {
+    let plain = |text: &str, extra: &[u8]| {
+        !text.is_empty() && text.len() <= 400 && text.bytes().all(|b| b.is_ascii_alphanumeric() || extra.contains(&b))
+    };
+    if !plain(application, b"") || !plain(token, b"._-") {
+        return Err("the service sent a reply address that makes no sense".to_owned());
+    }
+    let body = json!({ "embeds": [card], "allowed_mentions": { "parse": [] } });
+    agent()
+        .request("PATCH", &format!("{DISCORD}/webhooks/{application}/{token}/messages/@original"))
+        .set("Content-Type", "application/json")
+        .send_string(&body.to_string())
+        .map(|_| ())
+        // Not the error's own text: it would put the reply token in the log.
+        .map_err(|e| match e {
+            ureq::Error::Status(code, _) => format!("Discord did not take the card (status {code})"),
+            _ => "could not reach Discord to post the card".to_owned(),
+        })
+}
+
+type Socket = WebSocket<MaybeTlsStream<TcpStream>>;
+
+fn connect(base: &str, pass: &str, name: &str, main: bool) -> Result<Socket, String> {
+    let address = format!("{}v1/live?name={}&main={}", base.replacen("http", "ws", 1), percent(name), u8::from(main));
+    let mut request = address.into_client_request().map_err(|e| e.to_string())?;
+    let bearer = format!("Bearer {pass}").parse().map_err(|_| "unusable pass".to_owned())?;
+    request.headers_mut().insert("Authorization", bearer);
+    let (socket, _) = tungstenite::connect(request).map_err(|e| e.to_string())?;
+    // Wake up regularly to send a keep-alive and to notice changed settings.
+    let timeout = Some(KEEP_ALIVE);
+    let _ = match socket.get_ref() {
+        MaybeTlsStream::Plain(stream) => stream.set_read_timeout(timeout),
+        MaybeTlsStream::Rustls(stream) => stream.sock.set_read_timeout(timeout),
+        _ => Ok(()),
+    };
+    Ok(socket)
+}
+
+/// Run for as long as rigcord does: while this computer is linked, stay
+/// connected and answer each /specs. `snapshot` reads the machine afresh.
+pub fn listen(config_path: PathBuf, database: Database, snapshot: impl Fn(&Config) -> Snapshot) {
+    let mut complained = String::new();
+    loop {
+        let config = Config::load(Some(config_path.clone())).unwrap_or_default();
+        let (Some(base), Some(pass)) = (config.specs_base(), pass(&config_path)) else {
+            std::thread::sleep(Duration::from_secs(5));
+            continue;
+        };
+        let name = name(&config, &snapshot(&config));
+        let settings = (base.to_owned(), pass.clone(), name.clone(), config.specs_main);
+        match connect(base, &pass, &name, config.specs_main) {
+            Ok(mut socket) => {
+                complained.clear();
+                let mut checked = Instant::now();
+                loop {
+                    match socket.read() {
+                        Ok(Message::Text(text)) => {
+                            let message: Value = serde_json::from_str(text.as_str()).unwrap_or_default();
+                            let ask = &message["ask"];
+                            if let (Some(application), Some(token)) = (ask["application"].as_str(), ask["token"].as_str()) {
+                                let config = Config::load(Some(config_path.clone())).unwrap_or_default();
+                                let card = card(&config, &snapshot(&config), &database);
+                                if let Err(e) = reply(application, token, &card) {
+                                    eprintln!("/specs: {e}");
+                                }
+                            }
+                        }
+                        Ok(Message::Close(_)) => break,
+                        Ok(_) => {}
+                        Err(tungstenite::Error::Io(e)) if matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) => {
+                            if socket.send(Message::text("ping")).is_err() {
+                                break;
+                            }
+                        }
+                        Err(_) => break,
+                    }
+                    // Unlinked, renamed or pointed elsewhere: connect anew.
+                    if checked.elapsed() >= Duration::from_secs(10) {
+                        checked = Instant::now();
+                        let config = Config::load(Some(config_path.clone())).unwrap_or_default();
+                        let now = (
+                            config.specs_base().unwrap_or_default().to_owned(),
+                            self::pass(&config_path).unwrap_or_default(),
+                            self::name(&config, &snapshot(&config)),
+                            config.specs_main,
+                        );
+                        if now != settings {
+                            let _ = socket.close(None);
+                            break;
+                        }
+                    }
+                }
+            }
+            Err(e) => {
+                if e != complained {
+                    eprintln!("/specs: could not connect to the service: {e}");
+                    complained = e;
+                }
+            }
+        }
+        std::thread::sleep(RECONNECT);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn database() -> Database {
+        let Ok(database) = Database::from_json(crate::EMBEDDED_INDEX) else { panic!("built-in database") };
+        database
+    }
+
+    #[test]
+    fn card_lists_each_drive_and_respects_hidden_values() {
+        let drive = |mount: &str, used: u64, total: u64| probe::Choice {
+            text: mount.to_owned(),
+            name: Some(format!("{used} / {total}")),
+            is_virtual: false,
+            amount: Some((used, total)),
+        };
+        let mut snapshot = Snapshot::default();
+        snapshot.fields.insert(Field::Hostname, "nicks-desktop".into());
+        snapshot.fields.insert(Field::Chassis, "Desktop".into());
+        snapshot.fields.insert(Field::Os, "Arch Linux".into());
+        snapshot.fields.insert(Field::Disk, "3 / 6".into());
+        snapshot.fields.insert(Field::Terminal, "kitty".into());
+        snapshot.choices.insert(Field::Disk, vec![drive("/", 1, 2), drive("/mnt/games", 2, 4)]);
+
+        let mut config = Config::default();
+        config.fields.insert("terminal".into(), String::new());
+        crate::presence::apply_overrides(&config, &mut snapshot);
+        let card = card(&config, &snapshot, &database());
+        let field = |name: &str| card["fields"].as_array().unwrap().iter().find(|f| f["name"] == name).map(|f| f["value"].clone());
+
+        // The hostname is never used: the card is named after the kind of computer.
+        assert_eq!(card["title"], "Desktop");
+        assert!(!card.to_string().contains("nicks-desktop"));
+        assert_eq!(field("Storage"), Some(json!("3 / 6")));
+        assert_eq!(field("Drives"), Some(json!("`/`  1 / 2\n`/mnt/games`  2 / 4")));
+        assert_eq!(field("Shell"), None);
+        assert!(card["thumbnail"]["url"].as_str().unwrap().contains("icons/os/arch"));
+
+        config.specs_name = Some("  Battlestation  ".into());
+        assert_eq!(name(&config, &snapshot), "Battlestation");
+    }
+
+    #[test]
+    fn only_a_real_pass_counts() {
+        assert!(is_pass(&format!("424242424242424242.{}", "a1".repeat(32))));
+        assert!(!is_pass(&format!("nick.{}", "a1".repeat(32))));
+        assert!(!is_pass(&format!("424242424242424242.{}", "zz".repeat(32))));
+        assert!(!is_pass("424242424242424242"));
+    }
+
+    #[test]
+    fn a_reply_only_goes_to_a_plain_token() {
+        assert!(reply("123", "../../users/@me", &json!({})).is_err());
+        assert!(reply("12/3", "abc", &json!({})).is_err());
+        assert_eq!(percent("https://a.b/c d"), "https%3A%2F%2Fa.b%2Fc%20d");
+    }
+}

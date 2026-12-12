@@ -19,44 +19,53 @@ use std::time::{Duration, Instant};
 
 use serde_json::Value;
 
-use crate::{Field, Fields};
+use crate::{is_virtual, shown, Choice, Choices, Field, Fields};
 
 const TIMEOUT: Duration = Duration::from_secs(8);
 const KEEP: Duration = Duration::from_secs(5 * 60);
 
-static CACHE: Mutex<Option<(Instant, Fields)>> = Mutex::new(None);
+type Found = (Fields, Choices);
+
+static CACHE: Mutex<Option<(Instant, Found)>> = Mutex::new(None);
 
 /// Fields from the system's own tools; empty on Linux and when they fail.
-pub fn fields() -> Fields {
+pub fn found() -> Found {
     let mut cache = CACHE.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-    if let Some((at, fields)) = cache.as_ref() {
+    if let Some((at, found)) = cache.as_ref() {
         if at.elapsed() < KEEP {
-            return fields.clone();
+            return found.clone();
         }
     }
-    let fields = query();
-    *cache = Some((Instant::now(), fields.clone()));
-    fields
+    let found = query();
+    *cache = Some((Instant::now(), found.clone()));
+    found
+}
+
+/// Record a field's separate items and what it shows by default.
+fn several(field: Field, list: Vec<Choice>, found: &mut Found) {
+    if let Some(value) = shown(field, &list, &[]) {
+        found.0.insert(field, value);
+        found.1.insert(field, list);
+    }
 }
 
 #[cfg(target_os = "macos")]
-fn query() -> Fields {
-    let mut fields = Fields::new();
-    if let Some(json) = capture("system_profiler", &["-json", "SPHardwareDataType", "SPDisplaysDataType"]) {
-        fields = parse_system_profiler(&json);
-    }
+fn query() -> Found {
+    let (mut fields, choices) = capture("system_profiler", &["-json", "SPHardwareDataType", "SPDisplaysDataType"])
+        .map(|json| parse_system_profiler(&json))
+        .unwrap_or_default();
     if let Some(battery) = capture("pmset", &["-g", "batt"]).as_deref().and_then(parse_pmset) {
         fields.insert(Field::Battery, battery);
     }
     // Every Mac runs the same desktop and compositor.
     fields.insert(Field::De, "Aqua".to_owned());
     fields.insert(Field::Wm, "Quartz Compositor".to_owned());
-    fields
+    (fields, choices)
 }
 
 #[cfg(windows)]
-fn query() -> Fields {
-    let mut fields = capture("powershell", &["-NoProfile", "-NonInteractive", "-Command", WINDOWS_QUERY])
+fn query() -> Found {
+    let (mut fields, choices) = capture("powershell", &["-NoProfile", "-NonInteractive", "-Command", WINDOWS_QUERY])
         .map(|json| parse_windows(&json))
         .unwrap_or_default();
     fields.insert(Field::De, "Windows Explorer".to_owned());
@@ -64,12 +73,12 @@ fn query() -> Fields {
     if std::env::var_os("WT_SESSION").is_some() {
         fields.insert(Field::Terminal, "Windows Terminal".to_owned());
     }
-    fields
+    (fields, choices)
 }
 
 #[cfg(not(any(target_os = "macos", windows)))]
-fn query() -> Fields {
-    Fields::new()
+fn query() -> Found {
+    Found::default()
 }
 
 /// Run a system tool and return what it printed, or nothing if it is
@@ -112,9 +121,10 @@ fn text(value: &Value) -> Option<&str> {
 /* ---------- macOS ---------- */
 
 /// `system_profiler -json SPHardwareDataType SPDisplaysDataType`
-pub fn parse_system_profiler(json: &str) -> Fields {
-    let mut fields = Fields::new();
-    let Ok(root) = serde_json::from_str::<Value>(json) else { return fields };
+pub fn parse_system_profiler(json: &str) -> Found {
+    let mut found = Found::default();
+    let Ok(root) = serde_json::from_str::<Value>(json) else { return found };
+    let fields = &mut found.0;
 
     if let Some(name) = text(&root["SPHardwareDataType"][0]["machine_name"]) {
         let laptop = name.to_lowercase().contains("book");
@@ -128,23 +138,27 @@ pub fn parse_system_profiler(json: &str) -> Fields {
     }
 
     let cards = root["SPDisplaysDataType"].as_array().map(Vec::as_slice).unwrap_or_default();
-    let names: Vec<&str> =
-        cards.iter().filter_map(|card| text(&card["sppci_model"]).or_else(|| text(&card["_name"]))).collect();
-    if !names.is_empty() {
-        fields.insert(Field::Gpu, names.join(", "));
-    }
-    let displays: Vec<String> = cards
+    let gpus = cards
+        .iter()
+        .filter_map(|card| text(&card["sppci_model"]).or_else(|| text(&card["_name"])))
+        .map(|name| Choice { text: name.to_owned(), name: None, is_virtual: is_virtual(name), amount: None })
+        .collect();
+    let displays = cards
         .iter()
         .flat_map(|card| card["spdisplays_ndrvs"].as_array().map(Vec::as_slice).unwrap_or_default())
         .filter_map(|display| {
-            text(&display["_spdisplays_resolution"]).or_else(|| text(&display["_spdisplays_pixels"]))
+            let size = text(&display["_spdisplays_resolution"]).or_else(|| text(&display["_spdisplays_pixels"]))?;
+            let name = text(&display["_name"]).map(str::to_owned);
+            // AirPlay and Sidecar targets are someone else's screen.
+            let is_virtual = name.as_deref().is_some_and(is_virtual)
+                || display["spdisplays_virtualdevice"] == "spdisplays_yes"
+                || text(&display["spdisplays_connection_type"]).is_some_and(|c| c.contains("airplay"));
+            Some(Choice { text: tidy_resolution(size), name, is_virtual, amount: None })
         })
-        .map(tidy_resolution)
         .collect();
-    if !displays.is_empty() {
-        fields.insert(Field::Resolution, displays.join(", "));
-    }
-    fields
+    several(Field::Gpu, gpus, &mut found);
+    several(Field::Resolution, displays, &mut found);
+    found
 }
 
 /// "1512 x 982 @ 120.00Hz" -> "1512x982 @ 120 Hz"
@@ -190,7 +204,8 @@ $gpu=@(Get-CimInstance Win32_VideoController);$bat=@(Get-CimInstance Win32_Batte
 board_maker=$bb.Manufacturer;board=$bb.Product;\
 gpus=@($gpu|ForEach-Object{$_.Name});\
 displays=@($gpu|Where-Object{$_.CurrentHorizontalResolution}|ForEach-Object{\
-\"$($_.CurrentHorizontalResolution)x$($_.CurrentVerticalResolution) @ $($_.CurrentRefreshRate) Hz\"});\
+[pscustomobject]@{name=$_.Name;w=[int]$_.CurrentHorizontalResolution;h=[int]$_.CurrentVerticalResolution;\
+hz=[int]$_.CurrentRefreshRate}});\
 battery=@($bat|ForEach-Object{$_.EstimatedChargeRemaining})}|ConvertTo-Json -Compress";
 
 /// Placeholder text board makers leave in the firmware of self-built PCs.
@@ -202,9 +217,10 @@ fn real(value: &Value) -> Option<&str> {
 }
 
 /// The JSON printed by [`WINDOWS_QUERY`].
-pub fn parse_windows(json: &str) -> Fields {
-    let mut fields = Fields::new();
-    let Ok(root) = serde_json::from_str::<Value>(json) else { return fields };
+pub fn parse_windows(json: &str) -> Found {
+    let mut found = Found::default();
+    let Ok(root) = serde_json::from_str::<Value>(json) else { return found };
+    let fields = &mut found.0;
 
     // A branded PC names itself; a self-built one only has a mainboard.
     let host = match (real(&root["manufacturer"]), real(&root["model"])) {
@@ -232,23 +248,31 @@ pub fn parse_windows(json: &str) -> Fields {
             single => vec![single.clone()],
         }
     };
-    let gpus: Vec<String> = list(&root["gpus"])
-        .iter()
-        .filter_map(|g| text(g).map(str::to_owned))
-        // The fallback driver is not a GPU anyone means.
-        .filter(|name| !name.starts_with("Microsoft Basic") && !name.starts_with("Microsoft Remote"))
-        .collect();
-    if !gpus.is_empty() {
-        fields.insert(Field::Gpu, gpus.join(", "));
-    }
-    let displays: Vec<String> = list(&root["displays"]).iter().filter_map(|d| text(d).map(str::to_owned)).collect();
-    if !displays.is_empty() {
-        fields.insert(Field::Resolution, displays.join(", "));
-    }
     if let Some(percent) = list(&root["battery"]).first().and_then(Value::as_f64) {
         fields.insert(Field::Battery, format!("{}%", percent.round()));
     }
-    fields
+    let gpus = list(&root["gpus"])
+        .iter()
+        .filter_map(|g| text(g))
+        .map(|name| Choice { text: name.to_owned(), name: None, is_virtual: is_virtual(name), amount: None })
+        .collect();
+    // Windows reports the mode per adapter, so a display is named after the
+    // adapter driving it; that is also what gives a virtual one away.
+    let displays = list(&root["displays"])
+        .iter()
+        .filter_map(|d| {
+            let (width, height) = (d["w"].as_u64()?, d["h"].as_u64()?);
+            let size = match d["hz"].as_u64().filter(|hz| *hz > 1) {
+                Some(hz) => format!("{width}x{height} @ {hz} Hz"),
+                None => format!("{width}x{height}"),
+            };
+            let name = text(&d["name"]).map(str::to_owned);
+            Some(Choice { is_virtual: name.as_deref().is_some_and(is_virtual), text: size, name, amount: None })
+        })
+        .collect();
+    several(Field::Gpu, gpus, &mut found);
+    several(Field::Resolution, displays, &mut found);
+    found
 }
 
 #[cfg(test)]
@@ -257,7 +281,7 @@ mod tests {
 
     #[test]
     fn macbook() {
-        let fields = parse_system_profiler(
+        let (fields, choices) = parse_system_profiler(
             r#"{"SPDisplaysDataType":[{"_name":"Apple M2 Pro","sppci_model":"Apple M2 Pro","spdisplays_ndrvs":[
                 {"_name":"Color LCD","_spdisplays_pixels":"3024 x 1964","_spdisplays_resolution":"1512 x 982 @ 120.00Hz"},
                 {"_name":"DELL U2723QE","_spdisplays_resolution":"3840 x 2160 @ 60.00Hz"}]}],
@@ -267,19 +291,34 @@ mod tests {
         assert_eq!(fields[&Field::Chassis], "Laptop");
         assert_eq!(fields[&Field::Gpu], "Apple M2 Pro");
         assert_eq!(fields[&Field::Resolution], "1512x982 @ 120 Hz, 3840x2160 @ 60 Hz");
+        assert_eq!(choices[&Field::Resolution][1].name.as_deref(), Some("DELL U2723QE"));
+    }
+
+    #[test]
+    fn mac_leaves_out_a_virtual_display() {
+        let (fields, choices) = parse_system_profiler(
+            r#"{"SPDisplaysDataType":[{"sppci_model":"Apple M3","spdisplays_ndrvs":[
+                {"_name":"Color LCD","_spdisplays_resolution":"1470 x 956 @ 60.00Hz"},
+                {"_name":"Virtual Desktop","_spdisplays_resolution":"3664 x 1920 @ 90.00Hz"},
+                {"_name":"LG TV","_spdisplays_resolution":"1920 x 1080 @ 60.00Hz","spdisplays_virtualdevice":"spdisplays_yes"}]}]}"#,
+        );
+        assert_eq!(fields[&Field::Resolution], "1470x956 @ 60 Hz");
+        assert_eq!(choices[&Field::Resolution].len(), 3);
+        let picked = ["3664x1920 @ 90 Hz".to_owned()];
+        assert_eq!(shown(Field::Resolution, &choices[&Field::Resolution], &picked).as_deref(), Some("3664x1920 @ 90 Hz"));
     }
 
     #[test]
     fn headless_mac_and_garbage() {
-        let fields = parse_system_profiler(
+        let (fields, _) = parse_system_profiler(
             r#"{"SPDisplaysDataType":[{"_name":"Apple M1 (Virtual)"}],"SPHardwareDataType":[{"machine_name":"Mac mini"}]}"#,
         );
         assert_eq!(fields[&Field::Host], "Mac mini");
         assert_eq!(fields[&Field::Chassis], "Desktop");
         assert_eq!(fields[&Field::Gpu], "Apple M1 (Virtual)");
         assert!(!fields.contains_key(&Field::Resolution));
-        assert!(parse_system_profiler("not json").is_empty());
-        assert!(parse_system_profiler("{}").is_empty());
+        assert!(parse_system_profiler("not json").0.is_empty());
+        assert!(parse_system_profiler("{}").0.is_empty());
     }
 
     #[test]
@@ -295,33 +334,39 @@ mod tests {
 
     #[test]
     fn windows_laptop() {
-        let fields = parse_windows(
+        let (fields, _) = parse_windows(
             r#"{"manufacturer":"LENOVO","model":"21HMCTO1WW","type":2,"board_maker":"LENOVO","board":"21HMCTO1WW",
                 "gpus":["Intel(R) Iris(R) Xe Graphics","NVIDIA GeForce RTX 4050 Laptop GPU"],
-                "displays":"1920x1200 @ 60 Hz","battery":76}"#,
+                "displays":{"name":"Intel(R) Iris(R) Xe Graphics","w":1920,"h":1200,"hz":60},"battery":76}"#,
         );
         assert_eq!(fields[&Field::Host], "LENOVO 21HMCTO1WW");
         assert_eq!(fields[&Field::Chassis], "Laptop");
-        assert_eq!(fields[&Field::Gpu], "Intel(R) Iris(R) Xe Graphics, NVIDIA GeForce RTX 4050 Laptop GPU");
+        assert_eq!(fields[&Field::Gpu], "Intel(R) Iris(R) Xe Graphics / NVIDIA GeForce RTX 4050 Laptop GPU");
         assert_eq!(fields[&Field::Resolution], "1920x1200 @ 60 Hz");
         assert_eq!(fields[&Field::Battery], "76%");
     }
 
     #[test]
     fn windows_self_built_desktop_and_server() {
-        let fields = parse_windows(
+        let (fields, choices) = parse_windows(
             r#"{"manufacturer":"System manufacturer","model":"System Product Name","type":1,
                 "board_maker":"ASUSTeK COMPUTER INC.","board":"PRIME B760-PLUS D4",
-                "gpus":"Intel(R) Arc(TM) B580 Graphics","displays":["2560x1440 @ 240 Hz","2560x1440 @ 200 Hz"],"battery":[]}"#,
+                "gpus":["Intel(R) Arc(TM) B580 Graphics","Parsec Virtual Display Adapter","Meta Virtual Monitor"],
+                "displays":[{"name":"Intel(R) Arc(TM) B580 Graphics","w":2560,"h":1440,"hz":240},
+                    {"name":"Parsec Virtual Display Adapter","w":1920,"h":1080,"hz":60}],"battery":[]}"#,
         );
         assert_eq!(fields[&Field::Host], "ASUSTeK COMPUTER INC. PRIME B760-PLUS D4");
         assert_eq!(fields[&Field::Chassis], "Desktop");
-        assert_eq!(fields[&Field::Resolution], "2560x1440 @ 240 Hz, 2560x1440 @ 200 Hz");
+        assert_eq!(fields[&Field::Gpu], "Intel(R) Arc(TM) B580 Graphics");
+        assert_eq!(fields[&Field::Resolution], "2560x1440 @ 240 Hz");
+        assert_eq!(choices[&Field::Gpu].iter().filter(|c| c.is_virtual).count(), 2);
         assert!(!fields.contains_key(&Field::Battery));
 
-        let vm = parse_windows(r#"{"manufacturer":"Microsoft Corporation","model":"Virtual Machine","type":0,"gpus":"Microsoft Basic Display Adapter","displays":null,"battery":null}"#);
+        // With nothing real to show, a virtual machine still shows what it has.
+        let (vm, _) = parse_windows(r#"{"manufacturer":"Microsoft Corporation","model":"Virtual Machine","type":0,"gpus":"Microsoft Hyper-V Video","displays":{"name":"Microsoft Hyper-V Video","w":1024,"h":768,"hz":1},"battery":null}"#);
         assert_eq!(vm[&Field::Host], "Microsoft Corporation Virtual Machine");
-        assert!(!vm.contains_key(&Field::Gpu));
-        assert!(parse_windows("").is_empty());
+        assert_eq!(vm[&Field::Gpu], "Microsoft Hyper-V Video");
+        assert_eq!(vm[&Field::Resolution], "1024x768");
+        assert!(parse_windows("").0.is_empty());
     }
 }

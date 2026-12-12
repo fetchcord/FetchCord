@@ -1,0 +1,25 @@
+name = "rigcord-specs"
+main = "src/worker.js"
+compatibility_date = "2026-11-01"
+
+[vars]
+# The application's ID and public key (both are public values).
+DISCORD_CLIENT_ID = "1581139672741191713"
+DISCORD_PUBLIC_KEY = "016b13a2229a34f0f430e2136c13fcf4fa84e137f281bd676d735e4947851fd0"
+
+# The client secret is set with `wrangler secret put DISCORD_CLIENT_SECRET`,
+# never written here.
+
+[[d1_databases]]
+binding = "DB"
+database_name = "rigcord-specs"
+database_id = "30c8a066-4d33-4a1c-a735-ec4dc494f73a"
+
+# One in-memory relay per Discord account that has rigcord running.
+[[durable_objects.bindings]]
+name = "LIVE"
+class_name = "Live"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Live"]

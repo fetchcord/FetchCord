@@ -53,6 +53,13 @@ impl Plan {
 /// Apply the `[fields]` overrides from the config: set a value by hand, or
 /// hide a field with an empty string.
 pub fn apply_overrides(config: &Config, snapshot: &mut Snapshot) {
+    for (name, picked) in &config.pick {
+        let Ok(field) = name.parse::<Field>() else { continue };
+        let value = snapshot.choices.get(&field).and_then(|choices| probe::shown(field, choices, picked));
+        if let Some(value) = value {
+            snapshot.fields.insert(field, value);
+        }
+    }
     for (name, value) in &config.fields {
         // Names were validated when the config was parsed.
         let Ok(field) = name.parse::<Field>() else { continue };
@@ -261,7 +268,28 @@ mod tests {
             fields: fields.iter().map(|(f, v)| (*f, v.to_string())).collect(),
             boot_time: Some(1000),
             fastfetch_error: None,
+            ..Snapshot::default()
         }
+    }
+
+    #[test]
+    fn a_picked_display_replaces_the_default() {
+        let choice = |text: &str, is_virtual| probe::Choice { text: text.to_owned(), name: None, is_virtual, amount: None };
+        let mut snapshot = snapshot(&[(Field::Resolution, "2560x1440 @ 240 Hz")]);
+        snapshot.choices.insert(
+            Field::Resolution,
+            vec![choice("2560x1440 @ 240 Hz", false), choice("1920x1080 @ 60 Hz", false), choice("3664x1920 @ 90 Hz", true)],
+        );
+        let mut picked = snapshot.clone();
+        apply_overrides(&config("[pick]\nresolution = [\"3664x1920 @ 90 Hz\", \"1920x1080 @ 60 Hz\"]"), &mut picked);
+        assert_eq!(picked.get(Field::Resolution), Some("1920x1080 @ 60 Hz, 3664x1920 @ 90 Hz"));
+
+        // A pick that is not plugged in right now falls back to the real ones.
+        let mut gone = snapshot.clone();
+        apply_overrides(&config("[pick]\nresolution = [\"800x600\"]"), &mut gone);
+        assert_eq!(gone.get(Field::Resolution), Some("2560x1440 @ 240 Hz, 1920x1080 @ 60 Hz"));
+
+        assert!(Config::parse("[pick]\nos = [\"x\"]\n[[cycle]]\ndetails = \"a\"").is_err());
     }
 
     fn config(extra: &str) -> Config {

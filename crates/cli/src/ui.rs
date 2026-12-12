@@ -16,6 +16,7 @@ use serde_json::{json, Value};
 use tiny_http::{Header, Method, Request, Response, Server};
 
 use crate::autostart;
+use crate::share;
 use crate::config::{Config, PRESETS};
 use crate::presence;
 
@@ -42,6 +43,10 @@ struct Ui<'a> {
     app: Option<App>,
     /// Set by the page's Quit button; the serve loop stops after replying.
     quit: Cell<bool>,
+    /// The port this page is served on, for Discord's sign-in to come back to.
+    port: u16,
+    /// The one-time word of a /specs sign-in that is under way.
+    share_word: RefCell<Option<String>>,
 }
 
 /// What the background app adds to the settings page: it can be quit from
@@ -49,6 +54,14 @@ struct Ui<'a> {
 pub struct App {
     /// The `--config` the app was started with, to carry into autostart.
     pub launch_config: Option<PathBuf>,
+    /// Told the page's address once it is being served.
+    pub ready: Option<std::sync::mpsc::Sender<String>>,
+}
+
+/// Remove the note a running app left, when it quits by another way than
+/// its own page.
+pub fn forget_instance(config_path: &Path) {
+    let _ = std::fs::remove_file(port_file(config_path));
 }
 
 /// Where a running app notes its port, next to the config file.
@@ -90,6 +103,8 @@ pub fn serve(
         detected: RefCell::new(Snapshot::default()),
         app,
         quit: Cell::new(false),
+        port,
+        share_word: RefCell::new(None),
     };
 
     let note = ui.app.is_some().then(|| port_file(&ui.config_path));
@@ -98,6 +113,9 @@ pub fn serve(
             let _ = std::fs::create_dir_all(parent);
         }
         let _ = std::fs::write(note, port.to_string());
+        if let Some(ready) = ui.app.as_ref().and_then(|app| app.ready.as_ref()) {
+            let _ = ready.send(url.clone());
+        }
     } else {
         println!("settings page: {url}\npress Ctrl+C to close it");
     }
@@ -127,7 +145,8 @@ impl Ui<'_> {
         }
         let authorized = header(TOKEN_HEADER).as_deref() == Some(self.token.as_str());
         let method = request.method().clone();
-        let path = request.url().split('?').next().unwrap_or_default().to_owned();
+        let (path, query) = request.url().split_once('?').unwrap_or((request.url(), ""));
+        let (path, query) = (path.to_owned(), query.to_owned());
 
         match (method, path.as_str()) {
             (Method::Get, "/") => {
@@ -136,6 +155,7 @@ impl Ui<'_> {
             (Method::Get, _) if path.starts_with("/icons/") => self.icon(&path[1..]),
             // Lets a second launch recognise a running app; tells nothing else.
             (Method::Get, "/api/hello") => text(200, HELLO),
+            (Method::Get, "/api/share/done") => self.share_done(&query),
             (_, _) if path.starts_with("/api/") && !authorized => text(403, "missing token"),
             (Method::Post, "/api/quit") if self.app.is_some() => {
                 self.quit.set(true);
@@ -150,6 +170,9 @@ impl Ui<'_> {
                 };
                 json_reply(json!({ "error": done.err(), "autostart": autostart_enabled() }))
             }
+            (Method::Get, "/api/share") => json_reply(self.share(None)),
+            (Method::Post, "/api/share/link") => json_reply(self.share(Some(true))),
+            (Method::Post, "/api/share/unlink") => json_reply(self.share(Some(false))),
             (Method::Get, "/api/state") => json_reply(self.state()),
             (Method::Post, "/api/preview" | "/api/save") => {
                 let mut body = String::new();
@@ -191,6 +214,17 @@ impl Ui<'_> {
             .iter()
             .filter_map(|f| Some((f.as_str().to_owned(), Value::from(snapshot.get(*f)?))))
             .collect();
+        let choices: serde_json::Map<String, Value> = snapshot
+            .choices
+            .iter()
+            .map(|(field, list)| {
+                let list: Vec<Value> = list
+                    .iter()
+                    .map(|c| json!({ "text": c.text, "name": c.name, "virtual": c.is_virtual, "amount": c.amount }))
+                    .collect();
+                (field.as_str().to_owned(), Value::from(list))
+            })
+            .collect();
         let note = snapshot.fastfetch_error.clone();
         *self.detected.borrow_mut() = snapshot;
 
@@ -201,6 +235,7 @@ impl Ui<'_> {
             "exists": self.config_path.exists(),
             "error": error,
             "fastfetch_note": note,
+            "choices": choices,
             "config": config,
             "defaults": { "client_id": crate::config::DEFAULT_CLIENT_ID, "icon_base_url": crate::config::DEFAULT_ICON_BASE_URL },
             "fields": Field::ALL.iter().map(|f| f.as_str()).collect::<Vec<_>>(),
@@ -247,6 +282,61 @@ impl Ui<'_> {
             .map(|(number, reason)| json!({ "number": number, "reason": reason }))
             .collect();
         json!({ "error": null, "cards": cards, "skipped": skipped, "warnings": real.warnings })
+    }
+
+    /// Answering /specs: report where it stands, after starting
+    /// (`Some(true)`) or ending (`Some(false)`) the link if asked to.
+    fn share(&self, change: Option<bool>) -> Value {
+        let config = Config::load(Some(self.config_path.clone())).unwrap_or_default();
+        let Some(base) = config.specs_base() else {
+            return json!({ "available": false });
+        };
+        let changed = match change {
+            Some(true) => {
+                // A fresh word each time, so only the sign-in begun here can finish.
+                let word = new_token();
+                let url = share::sign_in_url(base, self.port, &word);
+                *self.share_word.borrow_mut() = url.is_ok().then_some(word);
+                url.map(|url| open_browser(&url))
+            }
+            Some(false) => {
+                *self.share_word.borrow_mut() = None;
+                share::unlink(&self.config_path)
+            }
+            None => Ok(()),
+        };
+        let state = match (share::linked(&self.config_path), self.share_word.borrow().is_some()) {
+            (true, _) => "linked",
+            (false, true) => "pending",
+            (false, false) => "off",
+        };
+        let mut snapshot = self.detected.borrow().clone();
+        presence::apply_overrides(&config, &mut snapshot);
+        json!({ "available": true, "state": state, "name": share::name(&config, &snapshot), "error": changed.err() })
+    }
+
+    /// The browser coming back from Discord's sign-in with the pass. It
+    /// carries no page token, so it must name the word this page made up.
+    fn share_done(&self, query: &str) -> Reply {
+        let value = |name: &str| {
+            query.split('&').find_map(|pair| pair.split_once('=').filter(|(key, _)| *key == name).map(|(_, v)| v.to_owned()))
+        };
+        let expected = self.share_word.borrow_mut().take();
+        let saved = match (expected, value("word"), value("pass")) {
+            (Some(expected), Some(word), Some(pass)) if expected == word => share::save_pass(&self.config_path, &pass),
+            _ => Err("This sign-in was not started from this settings page, or was already used.".to_owned()),
+        };
+        let (title, text) = match &saved {
+            Ok(()) => ("Linked", "This computer now answers /specs for your Discord account while rigcord runs. You can close this tab."),
+            Err(e) => ("Not linked", e.as_str()),
+        };
+        let page = format!(
+            "<!doctype html><meta charset=\"utf-8\"><title>{title}</title><body style=\"font:16px system-ui;background:#15161a;\
+             color:#e6e6ea;display:grid;place-items:center;min-height:100vh;margin:0\"><main style=\"max-width:32rem;padding:2rem\">\
+             <h1 style=\"font-size:1.25rem\">{title}</h1><p style=\"color:#a0a2ad\">{text}</p></main>\
+             <script>history.replaceState(null, \"\", \"/linked\")</script>"
+        );
+        data(page.into_bytes(), "text/html; charset=utf-8").with_status_code(if saved.is_ok() { 200 } else { 400 })
     }
 
     fn save(&self, config: &Config) -> Result<(), String> {

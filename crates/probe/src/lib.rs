@@ -114,6 +114,9 @@ pub type Fields = BTreeMap<Field, String>;
 pub struct Snapshot {
     /// Display strings. A field that could not be detected is absent.
     pub fields: Fields,
+    /// For fields a machine can have several of (GPUs, displays): each one
+    /// on its own, so a single one can be picked.
+    pub choices: Choices,
     /// Unix time the machine booted, for Discord's elapsed timer.
     pub boot_time: Option<u64>,
     /// Why fastfetch contributed nothing, if it did not.
@@ -124,6 +127,66 @@ impl Snapshot {
     pub fn get(&self, field: Field) -> Option<&str> {
         self.fields.get(&field).map(String::as_str)
     }
+}
+
+/// One of several things a field can stand for: one GPU, one display.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Choice {
+    /// What the field shows for it: "NVIDIA GeForce RTX 4080", "2560x1440 @ 240 Hz".
+    pub text: String,
+    /// What the system calls it, when that differs: the display's name.
+    pub name: Option<String>,
+    /// Not real hardware: a streaming, remote-desktop or VR display, a
+    /// software renderer. Left out unless picked or nothing else exists.
+    pub is_virtual: bool,
+    /// For a drive: bytes used and bytes in total, so several can be added up.
+    pub amount: Option<(u64, u64)>,
+}
+
+pub type Choices = BTreeMap<Field, Vec<Choice>>;
+
+/// Names that virtual display drivers and adapters give themselves.
+const VIRTUAL: [&str; 22] = [
+    "virtual", "parsec", "oculus", "steamvr", "iddcx", "indirect display", "vdd", "sudovda", "sudomaker",
+    "spacedesk", "dummy", "headless", "remote display", "microsoft basic", "hyper-v", "llvmpipe", "mtt1337",
+    "meta quest", "sunshine", "moonlight", "citrix", "rdp",
+];
+
+pub fn is_virtual(name: &str) -> bool {
+    let name = name.to_lowercase();
+    VIRTUAL.iter().any(|word| name.contains(word))
+}
+
+/// The choices that count: the picked ones that are present, else every
+/// real one, else (a virtual machine) all of them.
+pub fn selected<'a>(choices: &'a [Choice], picked: &[String]) -> Vec<&'a Choice> {
+    let chosen: Vec<&Choice> = choices.iter().filter(|c| picked.contains(&c.text)).collect();
+    let real: Vec<&Choice> = choices.iter().filter(|c| !c.is_virtual).collect();
+    match (chosen.is_empty(), real.is_empty()) {
+        (false, _) => chosen,
+        (true, false) => real,
+        (true, true) => choices.iter().collect(),
+    }
+}
+
+/// The value a field shows for its choices. `picked` are the texts the user
+/// chose; when none of them is present any more (or none was chosen), every
+/// real one is shown, and the virtual ones only if there is nothing else.
+pub fn shown(field: Field, choices: &[Choice], picked: &[String]) -> Option<String> {
+    let list = selected(choices, picked);
+    if field == Field::Disk {
+        // Drives are added up, not listed: six drives do not fit on a card.
+        let (used, total) = list.iter().filter_map(|c| c.amount).fold((0, 0), |(u, t), (used, total)| (u + used, t + total));
+        return (total > 0).then(|| format_usage(used, total));
+    }
+    let mut texts: Vec<&str> = Vec::new();
+    for choice in list {
+        if !texts.contains(&choice.text.as_str()) {
+            texts.push(&choice.text);
+        }
+    }
+    let separator = if field == Field::Gpu { " / " } else { ", " };
+    (!texts.is_empty()).then(|| texts.join(separator))
 }
 
 #[derive(Debug, Clone)]
@@ -145,10 +208,11 @@ impl Probe {
 
         if let Some(binary) = &self.fastfetch {
             match fastfetch::run(binary, self.timeout) {
-                Ok(json) => match fastfetch::parse(&json) {
-                    Ok(mut fields) => {
+                Ok(json) => match fastfetch::parse_all(&json) {
+                    Ok((mut fields, choices)) => {
                         drop_self_as_shell(&mut fields);
                         snapshot.fields = fields;
+                        snapshot.choices = choices;
                     }
                     Err(e) => snapshot.fastfetch_error = Some(format!("unreadable output: {e}")),
                 },
@@ -157,25 +221,64 @@ impl Probe {
         }
 
         // Earlier providers win; the native one only fills gaps.
-        for (field, value) in native::fields() {
-            snapshot.fields.entry(field).or_insert(value);
+        let (fields, choices) = native::found();
+        for (field, value) in fields {
+            if !snapshot.fields.contains_key(&field) {
+                if let Some(list) = choices.get(&field) {
+                    snapshot.choices.insert(field, list.clone());
+                }
+                snapshot.fields.insert(field, value);
+            }
         }
         // Only worth asking the system's slower tools when something they
         // know is still missing, which is to say when fastfetch is absent.
         let wanted = [Field::Host, Field::Gpu, Field::Resolution, Field::De];
         if wanted.iter().any(|field| !snapshot.fields.contains_key(field)) {
-            for (field, value) in platform::fields() {
-                snapshot.fields.entry(field).or_insert(value);
+            let (fields, choices) = platform::found();
+            for (field, value) in fields {
+                // Choices belong to the provider whose value is used.
+                if !snapshot.fields.contains_key(&field) {
+                    if let Some(list) = choices.get(&field) {
+                        snapshot.choices.insert(field, list.clone());
+                    }
+                    snapshot.fields.insert(field, value);
+                }
             }
         }
         snapshot
     }
 }
 
-/// "8.9 GiB / 62.5 GiB"
+/// "8.9 GiB / 62.5 GiB", or "3.42 TiB / 9.10 TiB" once it gets that big.
 pub(crate) fn format_usage(used: u64, total: u64) -> String {
     const GIB: f64 = (1u64 << 30) as f64;
+    if total as f64 >= 1024.0 * GIB {
+        return format!("{:.2} TiB / {:.2} TiB", used as f64 / GIB / 1024.0, total as f64 / GIB / 1024.0);
+    }
     format!("{:.1} GiB / {:.1} GiB", used as f64 / GIB, total as f64 / GIB)
+}
+
+/// Turn the mounted volumes into drives worth counting: `(mount point,
+/// used, total, extra)`, where `extra` marks removable and read-only ones.
+/// A filesystem mounted in several places (btrfs subvolumes) counts once,
+/// and boot and recovery partitions are left out by default.
+pub(crate) fn drives(volumes: Vec<(String, u64, u64, bool)>) -> Vec<Choice> {
+    const SMALL: u64 = 4 << 30;
+    let mut seen: Vec<(u64, u64)> = Vec::new();
+    let mut drives = Vec::new();
+    for (mount, used, total, extra) in volumes {
+        if total == 0 || seen.contains(&(used, total)) {
+            continue;
+        }
+        seen.push((used, total));
+        drives.push(Choice {
+            text: mount,
+            name: Some(format_usage(used, total)),
+            is_virtual: extra || total < SMALL,
+            amount: Some((used, total)),
+        });
+    }
+    drives
 }
 
 /// "13th Gen Intel(R) Core(TM) i5-13600K" -> "13th Gen Intel Core i5-13600K"
@@ -190,11 +293,20 @@ pub(crate) fn clean_cpu(cpu: &str) -> String {
 fn drop_self_as_shell(fields: &mut Fields) {
     let own = std::env::current_exe().ok();
     let own = own.as_deref().and_then(|p| p.file_stem()).and_then(|s| s.to_str());
+    // Linux adds this when the program file was replaced while running,
+    // as an update does.
+    let own = own.map(|name| name.strip_suffix(" (deleted)").unwrap_or(name));
     let shell = fields.get(&Field::Shell).and_then(|s| s.split_whitespace().next());
     if let (Some(own), Some(shell)) = (own, shell) {
         let shell = shell.strip_suffix(".exe").unwrap_or(shell);
         if shell.eq_ignore_ascii_case(own) {
             fields.remove(&Field::Shell);
         }
+    }
+    // Started from a menu, the tray or at login there is no terminal, and
+    // the "shell" fastfetch finds is whatever launched us (systemd, the
+    // desktop's launcher). The login shell is the honest answer then.
+    if !fields.contains_key(&Field::Terminal) {
+        fields.remove(&Field::Shell);
     }
 }

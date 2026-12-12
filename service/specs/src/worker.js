@@ -1,0 +1,222 @@
+// The /specs service. It stores nothing about anyone.
+//
+// When someone runs /specs, Discord calls this service; it passes the
+// request to that person's own running rigcord over a connection rigcord
+// keeps open, and rigcord posts the card to Discord itself. Hardware
+// details never pass through here, and no account is recorded.
+//
+//   Discord   POST /interactions   signed with the application's key
+//   browser   GET  /callback       the end of Discord's sign-in
+//   rigcord   GET  /v1/live        the open connection (a WebSocket)
+
+import { COMMANDS, register } from "./commands.js";
+export { Live } from "./live.js";
+
+const DISCORD = "https://discord.com/api/v10";
+const EPHEMERAL = 64;
+
+export default {
+  async fetch(request, env) {
+    try {
+      return await route(request, env);
+    } catch (error) {
+      console.error(error);
+      return json({ error: "something went wrong" }, 500);
+    }
+  },
+};
+
+async function route(request, env) {
+  const url = new URL(request.url);
+  // A HEAD request (how link checkers ask whether a page exists) gets the
+  // same answer as GET; the runtime leaves the body off.
+  const method = request.method === "HEAD" ? "GET" : request.method;
+  switch (`${method} ${url.pathname}`) {
+    case "POST /interactions": return interactions(request, env);
+    case "GET /callback": return callback(url, env);
+    case "GET /v1/about": return json({ client_id: env.DISCORD_CLIENT_ID });
+    case "GET /v1/live": return live(request, url, env);
+    case "GET /privacy": return privacy();
+    case "GET /": return home(env);
+    default: return json({ error: "not found" }, 404);
+  }
+}
+
+/* ---------- helpers ---------- */
+
+const json = (body, status = 200) =>
+  new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+const escapeHtml = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+const page = (title, text, status = 200) => new Response(
+  `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width">` +
+  `<title>${escapeHtml(title)}</title><body style="font:16px system-ui;background:#15161a;color:#e6e6ea;` +
+  `display:grid;place-items:center;min-height:100vh;margin:0"><main style="max-width:32rem;padding:2rem">` +
+  `<h1 style="font-size:1.25rem">${escapeHtml(title)}</h1><p style="color:#a0a2ad">${escapeHtml(text)}</p></main>`,
+  { status, headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" } });
+
+const hex = bytes => [...new Uint8Array(bytes)].map(b => b.toString(16).padStart(2, "0")).join("");
+function unhex(text) {
+  if (typeof text !== "string" || text.length % 2 || /[^0-9a-f]/i.test(text)) return null;
+  return Uint8Array.from(text.match(/../g) ?? [], pair => parseInt(pair, 16));
+}
+const clean = (value, max) => typeof value === "string"
+  ? value.replace(/[\u0000-\u001f\u007f]/g, " ").trim().slice(0, max) : "";
+
+/* ---------- proof of who a rigcord install belongs to ---------- */
+
+// Instead of remembering who linked, the service hands rigcord a pass:
+// the account ID with the service's signature on it. rigcord shows the pass
+// when it connects, and the signature is all that is checked. Nothing about
+// the account is written down here. Resetting the client secret voids every
+// pass.
+const signingKey = env => crypto.subtle.importKey(
+  "raw", new TextEncoder().encode(env.DISCORD_CLIENT_SECRET), { name: "HMAC", hash: "SHA-256" }, false, ["sign", "verify"]);
+const signed = id => new TextEncoder().encode(`rigcord-specs-pass:${id}`);
+
+export async function pass(env, id) {
+  return `${id}.${hex(await crypto.subtle.sign("HMAC", await signingKey(env), signed(id)))}`;
+}
+
+/** The account a pass belongs to, or null if it is not one of ours. */
+export async function holder(env, text) {
+  const match = /^(\d{15,22})\.([0-9a-f]{64})$/.exec(text ?? "");
+  if (!match || !env.DISCORD_CLIENT_SECRET) return null;
+  const genuine = await crypto.subtle.verify("HMAC", await signingKey(env), unhex(match[2]), signed(match[1]));
+  return genuine ? match[1] : null;
+}
+
+/* ---------- linking ---------- */
+
+// rigcord opens Discord's sign-in itself, with `state` naming the port of
+// its own settings page on that computer and a one-time word only it knows.
+// The pass goes straight back to that page; no third place ever holds it.
+async function callback(url, env) {
+  const code = url.searchParams.get("code");
+  const state = /^(\d{2,5})\.([0-9a-f]{32})$/.exec(url.searchParams.get("state") ?? "");
+  const port = state ? Number(state[1]) : 0;
+  if (!code || !state || port < 1024 || port > 65535) {
+    return page("Not linked", "Discord did not confirm the sign-in. Start again from rigcord's settings page.", 400);
+  }
+  if (!env.DISCORD_CLIENT_SECRET) {
+    return page("Not linked", "The service has no Discord client secret yet, so it cannot check sign-ins. " +
+      "Whoever runs it needs to set DISCORD_CLIENT_SECRET.", 503);
+  }
+  const basic = btoa(`${env.DISCORD_CLIENT_ID}:${env.DISCORD_CLIENT_SECRET}`);
+  const exchanged = await fetch(`${DISCORD}/oauth2/token`, {
+    method: "POST",
+    headers: { "content-type": "application/x-www-form-urlencoded", authorization: `Basic ${basic}` },
+    body: new URLSearchParams({ grant_type: "authorization_code", code, redirect_uri: `${url.origin}/callback` }),
+  });
+  if (!exchanged.ok) return page("Not linked", "Discord refused the sign-in. Start again from rigcord's settings page.", 400);
+  const { access_token: access } = await exchanged.json();
+  const who = await fetch(`${DISCORD}/users/@me`, { headers: { authorization: `Bearer ${access}` } });
+  if (!who.ok) return page("Not linked", "Discord did not say who you are. Start again from rigcord's settings page.", 400);
+  const user = await who.json();
+  // Discord's access token and the answer are dropped here; only the pass leaves.
+  const back = new URL(`http://127.0.0.1:${port}/api/share/done`);
+  back.search = new URLSearchParams({ word: state[2], pass: await pass(env, String(user.id)) });
+  return new Response(null, { status: 302, headers: { location: back.toString(), "cache-control": "no-store" } });
+}
+
+/* ---------- rigcord's open connection ---------- */
+
+const computersOf = (env, id) => env.LIVE.get(env.LIVE.idFromName(id));
+
+async function live(request, url, env) {
+  const header = request.headers.get("authorization") ?? "";
+  const id = await holder(env, header.startsWith("Bearer ") ? header.slice(7) : "");
+  if (!id) return json({ error: "not linked" }, 401);
+  if (request.headers.get("upgrade") !== "websocket") return json({ error: "expected a WebSocket" }, 426);
+  const inner = new URL("https://live/connect");
+  inner.search = new URLSearchParams({ name: clean(url.searchParams.get("name"), 32) || "Computer",
+    main: url.searchParams.get("main") === "1" ? "1" : "0" });
+  return computersOf(env, id).fetch(new Request(inner, request));
+}
+
+/* ---------- Discord's side ---------- */
+
+async function interactions(request, env) {
+  const body = await request.text();
+  const key = unhex(env.DISCORD_PUBLIC_KEY), signature = unhex(request.headers.get("x-signature-ed25519"));
+  const timestamp = request.headers.get("x-signature-timestamp") ?? "";
+  let genuine = false;
+  if (key && signature && timestamp) {
+    const imported = await crypto.subtle.importKey("raw", key, { name: "Ed25519" }, false, ["verify"]);
+    genuine = await crypto.subtle.verify("Ed25519", imported, signature, new TextEncoder().encode(timestamp + body));
+  }
+  if (!genuine) return new Response("bad signature", { status: 401 });
+
+  const interaction = JSON.parse(body);
+  if (interaction.type === 1) return json({ type: 1 });   // Discord's ping
+  const user = interaction.member?.user ?? interaction.user;
+  const computers = computersOf(env, String(user.id));
+  const options = Object.fromEntries((interaction.data?.options ?? []).map(o => [o.name, o.value]));
+  const wanted = clean(options.computer, 32);
+
+  if (interaction.type === 4) {   // filling in the `computer` option
+    const { names } = await (await computers.fetch("https://live/names")).json();
+    const typed = wanted.toLowerCase();
+    const choices = names.filter(n => n.toLowerCase().includes(typed)).slice(0, 25).map(n => ({ name: n, value: n }));
+    return json({ type: 8, data: { choices } });
+  }
+  if (interaction.type !== 2) return json({ error: "unsupported" }, 400);
+
+  const say = content => json({ type: 4, data: { content, flags: EPHEMERAL, allowed_mentions: { parse: [] } } });
+  const hidden = interaction.data.name === "specs-private";
+  if (interaction.data.name !== "specs" && !hidden) return say("Unknown command.");
+
+  const asked = await (await computers.fetch("https://live/ask", { method: "POST",
+    body: JSON.stringify({ computer: wanted, application: interaction.application_id, token: interaction.token }) })).json();
+  if (asked.offline) {
+    return say("rigcord is not running on any computer linked to your account. Start it, or link it first: " +
+      "open rigcord's settings page and choose **Link Discord**.");
+  }
+  if (asked.unknown) return say(`No running computer called "${wanted}". Running now: ${asked.names.join(", ")}.`);
+  // "Thinking…" until that computer posts the card, which it does itself.
+  return json({ type: 5, data: { flags: hidden ? EPHEMERAL : 0 } });
+}
+
+/* ---------- privacy page ---------- */
+
+// The short version of PRIVACY.md in the repository, for Discord's
+// "Privacy Policy URL" and for anyone who wants to know before linking.
+const PRIVACY = [
+  ["What this service stores", "Nothing about any person or computer. Its database has one row, recording which commands are registered with Discord. There is no list of linked accounts and no log of commands."],
+  ["Linking", "You sign in to Discord once. The service learns your Discord account ID, discards Discord's access token, and hands your rigcord a signed pass that is kept only on your computer."],
+  ["While rigcord runs", "rigcord keeps one connection open to this service. The service holds it in memory with the name you gave the computer. When rigcord stops, that is gone."],
+  ["When you type /specs", "Discord tells this service which account ran the command. The service passes a one-time reply address to your rigcord, which reads the hardware and posts the card to Discord itself. Hardware details do not pass through this service."],
+  ["Others involved", "The posted card is a Discord message, covered by Discord's privacy policy. The service runs on Cloudflare Workers, which like any host sees the IP addresses of connections."],
+  ["Unlinking", "Unlink in rigcord's settings deletes the pass from your computer. There is nothing to delete here. Remove rigcord under Authorized Apps in Discord to take the commands off your account."],
+  ["Source and contact", "Everything is open source: https://github.com/nyannoying1337/rigcord. Questions go to its issue tracker."],
+];
+function privacy() {
+  const body = PRIVACY.map(([title, text]) =>
+    `<h2 style="font-size:1rem;margin:1.5rem 0 .25rem">${escapeHtml(title)}</h2><p style="color:#a0a2ad;margin:0">${escapeHtml(text)}</p>`).join("");
+  return new Response(
+    `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width">` +
+    `<title>rigcord /specs: privacy</title><body style="font:16px/1.5 system-ui;background:#15161a;color:#e6e6ea;margin:0">` +
+    `<main style="max-width:38rem;margin:0 auto;padding:3rem 1.5rem"><h1 style="font-size:1.4rem;margin:0">Privacy of rigcord's /specs</h1>${body}</main>`,
+    { headers: { "content-type": "text/html; charset=utf-8" } });
+}
+
+/* ---------- home page ---------- */
+
+// Opening the home page makes sure Discord knows the current commands. The
+// secret needed for that is already here, so nobody types it a second time.
+// The only thing kept is a mark saying which commands were registered.
+async function home(env) {
+  const about = "This is the service behind the /specs command of rigcord. It stores nothing about anyone.";
+  if (!env.DISCORD_CLIENT_SECRET) return page("rigcord /specs", `${about} It is not set up yet: no client secret.`);
+  const wanted = hex(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify(COMMANDS))));
+  const have = await env.DB.prepare("SELECT value FROM meta WHERE name = 'commands'").first();
+  if (have?.value === wanted) return page("rigcord /specs", `${about} Its commands are registered.`);
+  try {
+    const names = await register(env.DISCORD_CLIENT_ID, env.DISCORD_CLIENT_SECRET);
+    await env.DB.prepare("INSERT INTO meta (name, value) VALUES ('commands', ?) ON CONFLICT (name) DO UPDATE SET value = excluded.value")
+      .bind(wanted).run();
+    return page("rigcord /specs", `${about} Registered just now: ${names.join(", ")}.`);
+  } catch (error) {
+    console.error(error);
+    return page("rigcord /specs", `${about} Discord did not accept its client secret, so the commands are not registered.`, 502);
+  }
+}

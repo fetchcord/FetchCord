@@ -8,15 +8,16 @@ use std::path::Path;
 
 use sysinfo::{CpuRefreshKind, Disks, MemoryRefreshKind, RefreshKind, System};
 
-use crate::{clean_cpu, format_usage, Field, Fields};
+use crate::{clean_cpu, drives, format_usage, shown, Choices, Field, Fields};
 
 /// Unix time the machine booted.
 pub fn boot_time() -> Option<u64> {
     System::boot_time().ok().filter(|&t| t > 0)
 }
 
-pub fn fields() -> Fields {
+pub fn found() -> (Fields, Choices) {
     let mut fields = Fields::new();
+    let mut choices = Choices::new();
     let mut set = |field: Field, value: Option<String>| {
         if let Some(value) = value.map(|v| v.trim().to_owned()).filter(|v| !v.is_empty()) {
             fields.insert(field, value);
@@ -51,14 +52,17 @@ pub fn fields() -> Fields {
     set(Field::Hostname, System::host_name().ok().map(|name| short_hostname(&name).to_owned()));
 
     if let Ok(disks) = Disks::new_with_refreshed_list() {
-        let system_disk = ["/", "C:\\"]
+        let volumes = disks
             .iter()
-            .find_map(|mount| disks.iter().find(|d| d.mount_point() == Path::new(mount)))
-            .or_else(|| disks.first());
-        if let Some(disk) = system_disk.filter(|d| d.total_space() > 0) {
-            let used = disk.total_space().saturating_sub(disk.available_space());
-            set(Field::Disk, Some(format_usage(used, disk.total_space())));
-        }
+            .map(|d| {
+                let used = d.total_space().saturating_sub(d.available_space());
+                let mount = d.mount_point().to_string_lossy().into_owned();
+                (mount, used, d.total_space(), d.is_removable() || d.is_read_only())
+            })
+            .collect();
+        let list = drives(volumes);
+        set(Field::Disk, shown(Field::Disk, &list, &[]));
+        choices.insert(Field::Disk, list);
     }
 
     // Weaker than fastfetch's process inspection, but right for most people:
@@ -66,7 +70,7 @@ pub fn fields() -> Fields {
     set(Field::Shell, env_basename("SHELL"));
     set(Field::Terminal, std::env::var("TERM_PROGRAM").ok());
 
-    fields
+    (fields, choices)
 }
 
 /// "CachyOS Linux", "Ubuntu 24.04", "Windows 11 Pro", "macOS 15.1 Sequoia"

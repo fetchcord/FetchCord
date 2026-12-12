@@ -1,6 +1,8 @@
 mod autostart;
 mod config;
 mod presence;
+mod share;
+mod tray;
 mod ui;
 mod update;
 
@@ -61,7 +63,23 @@ fn started_as_app() -> bool {
     let Ok(exe) = std::env::current_exe() else { return false };
     let named_app = exe.file_stem().is_some_and(|stem| stem == "rigcord-app");
     let in_bundle = cfg!(target_os = "macos") && exe.to_string_lossy().contains(".app/Contents/MacOS/");
-    named_app || in_bundle || std::env::var_os("APPIMAGE").is_some()
+    named_app || in_bundle || std::env::var_os("APPIMAGE").is_some() || owns_console()
+}
+
+/// On Windows, whether the console window was made just for us: that is a
+/// double click in Explorer, not a command typed into a terminal.
+#[cfg(windows)]
+fn owns_console() -> bool {
+    extern "system" {
+        fn GetConsoleProcessList(list: *mut u32, count: u32) -> u32;
+    }
+    let mut list = [0u32; 2];
+    // SAFETY: the buffer holds the two entries the call is told it may write.
+    unsafe { GetConsoleProcessList(list.as_mut_ptr(), 2) == 1 }
+}
+#[cfg(not(windows))]
+fn owns_console() -> bool {
+    false
 }
 
 fn run(mut args: Vec<String>) -> Result<(), String> {
@@ -122,11 +140,34 @@ fn run(mut args: Vec<String>) -> Result<(), String> {
             // No config file yet is the normal first run: the defaults work.
             let config = Config::load(Some(path.clone())).unwrap_or_default();
             let (presence_path, may_update) = (path.clone(), db_path.is_none());
-            println!("rigcord is running in the background; quit it from the settings page");
+            println!("rigcord is running in the background; use its tray icon to open the settings or quit");
             hide_console();
             std::thread::spawn(move || run_presence(config, Some(presence_path), for_presence, may_update));
-            let app = ui::App { launch_config: config_path };
-            ui::serve(path, &database, db_path.as_deref().filter(|p| p.is_dir()), port, open, Some(app))
+            // The settings page is served from its own thread and tells us
+            // its address; the main thread belongs to the tray icon.
+            let (ready, address) = std::sync::mpsc::channel();
+            let app = ui::App { launch_config: config_path, ready: Some(ready) };
+            let (serve_path, db_dir) = (path.clone(), db_path.clone().filter(|p| p.is_dir()));
+            std::thread::spawn(move || {
+                let served = ui::serve(serve_path, &database, db_dir.as_deref(), port, open, Some(app));
+                // Quit was pressed on the page, or the page could not start.
+                std::process::exit(if served.is_ok() { 0 } else { 1 });
+            });
+            let url = address.recv().map_err(|_| "the settings page could not start")?;
+            let tray = tray::run(move |action| match action {
+                tray::Action::OpenSettings => ui::open_browser(&url),
+                tray::Action::Quit => {
+                    ui::forget_instance(&path);
+                    std::process::exit(0);
+                }
+            });
+            if let Err(e) = tray {
+                // A desktop without a tray: the page's Quit button remains.
+                eprintln!("no tray icon: {e}");
+            }
+            loop {
+                std::thread::park();
+            }
         }
         ["report"] => {
             let config = Config::load(config_path)?;
@@ -252,6 +293,12 @@ fn run_presence(
     may_update: bool,
 ) -> Result<(), String> {
     let mut updater = update::Updater::default();
+    // Answers /specs for as long as we run; idle unless this computer is linked.
+    if let Some(path) = config_path.clone().or_else(config::default_path) {
+        if let Ok(database) = Database::from_json(EMBEDDED_INDEX) {
+            std::thread::spawn(move || share::listen(path, database, snapshot));
+        }
+    }
     // The connection is tied to one Discord application; cycles that use a
     // different one reconnect.
     let mut connection: Option<(String, rpc::Client)> = None;
