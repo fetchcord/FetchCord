@@ -140,6 +140,7 @@ impl Ui<'_> {
             "error": error,
             "fastfetch_note": note,
             "config": config,
+            "defaults": { "client_id": crate::config::DEFAULT_CLIENT_ID, "icon_base_url": crate::config::DEFAULT_ICON_BASE_URL },
             "fields": Field::ALL.iter().map(|f| f.as_str()).collect::<Vec<_>>(),
             "detected": detected,
             "presets": PRESETS.iter().map(|(name, details, state, large, small)| json!({

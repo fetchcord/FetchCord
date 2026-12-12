@@ -10,25 +10,29 @@ use serde::{Deserialize, Serialize};
 /// Discord allows 5 presence updates per 20 seconds.
 pub const MIN_SECONDS: u64 = 5;
 
+/// The project's own Discord application, so rigcord works with no setup.
+/// An application id is a public identifier, not a secret.
+pub const DEFAULT_CLIENT_ID: &str = "1581139672741191713";
+/// Where the project publishes `db/icons` and `index.json`.
+pub const DEFAULT_ICON_BASE_URL: &str = "https://nyannoying1337.github.io/rigcord/";
+
 /// Written by `rigcord init`. Parsing it must give `Config::default()`,
 /// which a test checks, so the file never drifts from the real defaults.
 pub const DEFAULT_CONFIG: &str = r#"# rigcord configuration
 
-# Your own Discord application id (https://discord.com/developers/applications).
-# Entries that ship an icon are shown through this application.
+# rigcord works as it is. Set these two only to use a Discord application of
+# your own (its name is the title of the activity) or icons of your own.
 # client_id = "123456789012345678"
-
-# Where the database icons are served from. Needed for icons to show when
-# client_id is used.
 # icon_base_url = "https://example.org/rigcord-db/"
 
 # Fetch the newest database (index.json) from icon_base_url when rigcord
 # starts and once a day, so new entries appear without a new release.
 update_database = true
 
-# Show entries that have no icon yet through the original FetchCord's Discord
-# applications, which already carry artwork for them.
-legacy_apps = true
+# Show entries that have no icon of their own through the original
+# FetchCord's Discord applications, which carry artwork for many of them.
+# Such a card appears under that application's name instead.
+legacy_apps = false
 
 # fastfetch executable. Set to "" to use only the built-in detection.
 fastfetch = "fastfetch"
@@ -169,7 +173,7 @@ impl Default for Config {
             client_id: None,
             icon_base_url: None,
             update_database: true,
-            legacy_apps: true,
+            legacy_apps: false,
             fastfetch: "fastfetch".into(),
             fields: BTreeMap::new(),
             buttons: Vec::new(),
@@ -183,6 +187,16 @@ impl Config {
     pub fn parse(text: &str) -> Result<Config, String> {
         let config: Config = toml::from_str(text).map_err(|e| e.to_string())?;
         config.validate()
+    }
+
+    /// The Discord application to show cards through.
+    pub fn client_id(&self) -> &str {
+        self.client_id.as_deref().unwrap_or(DEFAULT_CLIENT_ID)
+    }
+
+    /// Where icons are loaded from; always ends in `/`.
+    pub fn icon_base(&self) -> &str {
+        self.icon_base_url.as_deref().unwrap_or(DEFAULT_ICON_BASE_URL)
     }
 
     /// The config as a file. Comments are not kept.

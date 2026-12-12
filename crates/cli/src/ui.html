@@ -328,7 +328,7 @@ function drawRail() {
     ["rotation", "Rotation", String(cfg.cycle.length)],
     ["buttons", "Profile buttons", cfg.button.length ? String(cfg.button.length) : ""],
     ["detected", "Detected values", `${found}`],
-    ["connection", "Discord connection", cfg.client_id ? "" : "Set up", !cfg.client_id],
+    ["connection", "Discord connection", ""],
   ];
   put($("rail"), tabs.map(([id, label, count, alert]) => h("button", { className: "tab", "aria-current": id === tab ? "page" : "false",
     onclick: () => { tab = id; menuOpen = false; drawRail(); drawPage(); $("page").parentElement.scrollTop = 0; } },
@@ -489,14 +489,14 @@ function pageConnection() {
     h("div", { className: "label" }, h("h3", {}, title), h("p", {}, help)), h("div", { className: "control" }, control));
   return [
     h("div", { className: "head" }, h("div", {}, h("h2", {}, "Discord connection"),
-      h("p", {}, "Logos are sent to Discord as image addresses, so they need an application of your own and somewhere public to load from."))),
+      h("p", {}, "rigcord works as it is. Change these only to show your activity under an application name of your own, or to use icons of your own."))),
     h("div", { className: "list" },
-      item("Application ID", "From the Discord developer portal. Its name becomes the title of your activity.", text("client_id", "18 or 19 digits", "numeric")),
-      item("Icon address", "Where the database's icons folder is published.", text("icon_base_url", "https://")),
+      item("Application ID", "Leave empty to appear as rigcord. An application of your own, from the Discord developer portal, shows its name as the title instead.", text("client_id", state.defaults.client_id, "numeric")),
+      item("Icon address", "Leave empty to use rigcord's published icons. Set it to serve a database of your own.", text("icon_base_url", state.defaults.icon_base_url)),
       item("Database updates", "Fetch new entries from the icon address when rigcord starts and once a day.",
         h("span", { className: "switch" }, h("input", { type: "checkbox", checked: cfg.update_database, "aria-label": "Update the database automatically",
           onchange: e => { cfg.update_database = e.target.checked; changed(); } }), h("i"))),
-      item("Original artwork", "Where a logo cannot be sent, fall back to the original FetchCord's artwork.",
+      item("Original artwork", "Where an entry has no logo of its own, show the original FetchCord's artwork. Those cards appear under that application's name.",
         h("span", { className: "switch" }, h("input", { type: "checkbox", checked: cfg.legacy_apps, "aria-label": "Use original artwork as a fallback",
           onchange: e => { cfg.legacy_apps = e.target.checked; changed(); } }), h("i"))),
       item("fastfetch program", "Used to read your system. Leave empty to use built-in detection only.", text("fastfetch", "fastfetch"))),
@@ -535,7 +535,7 @@ function drawPreview() {
     : h("div", { className: cls + " standin", title: "Artwork stored in the original FetchCord's Discord application" }, standIn);
   const s = a.timestamps ? Math.max(0, Math.floor(Date.now() / 1000) - a.timestamps.start) : null;
   const two = n => String(n).padStart(2, "0");
-  const app = pick.legacy ? "Original FetchCord app" : "Your Discord app";
+  const app = pick.legacy ? "Original FetchCord app" : cfg.client_id ? "Your Discord app" : "rigcord";
   const roster = a.status_display_type === 2 ? a.details : a.status_display_type === 1 ? a.state : app;
   put($("stage"), h("div", { className: "discord" }, member(`Playing ${roster}`),
     h("div", { className: "activity" },

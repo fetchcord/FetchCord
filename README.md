@@ -32,16 +32,14 @@ rigcord autostart enable
 
 ## Setting it up as your own
 
-Logos are sent to Discord as image addresses, so they need two things:
+rigcord needs no setup: it ships with the project's Discord application and icon address built in. Two settings, on the settings page under "Discord connection", let you replace them:
 
 1. A Discord application of your own, from the [developer portal](https://discord.com/developers/applications). Its name is what shows as the activity title.
-2. The `db/icons` folder published at a public https address.
+2. An icon address of your own: a public https address serving `index.json` and the `icons` folder.
 
-On GitHub the second one is automatic. In the repository's settings, set Pages > Source to "GitHub Actions"; every push that touches `db/` then publishes the icons and the compiled `index.json` to `https://<user>.github.io/<repository>/`. Use that address as the icon address.
+A fork gets the second one automatically. In the repository's settings, set Pages > Source to "GitHub Actions"; every push that touches `db/` then publishes the icons and the compiled `index.json` to `https://<user>.github.io/<repository>/`.
 
 Running copies fetch `index.json` from the icon address when they start and once a day, so a new entry reaches everyone without a new release. Turn that off with `update_database = false`.
-
-Enter both on the settings page under "Discord connection". Until then, cards fall back to the original FetchCord's artwork where an entry has it.
 
 ## Adding to the database
 

@@ -66,9 +66,8 @@ pub fn apply_overrides(config: &Config, snapshot: &mut Snapshot) {
 
 pub fn plan(config: &Config, snapshot: &Snapshot, database: &Database) -> Plan {
     let mut plan = Plan::default();
-    let mut unserved_icons = false;
     for (i, cycle) in config.cycles.iter().enumerate() {
-        match plan_cycle(config, cycle, snapshot, database, &mut unserved_icons) {
+        match plan_cycle(config, cycle, snapshot, database) {
             Ok((client_id, legacy, activity)) => plan.cycles.push(Planned {
                 number: i + 1,
                 client_id,
@@ -78,9 +77,6 @@ pub fn plan(config: &Config, snapshot: &Snapshot, database: &Database) -> Plan {
             }),
             Err(reason) => plan.skipped.push((i + 1, reason)),
         }
-    }
-    if unserved_icons {
-        plan.warnings.push("logos are not sent until the icons are published at an address (icon_base_url); until then the original artwork is used where it exists".into());
     }
     plan
 }
@@ -98,7 +94,6 @@ fn plan_cycle(
     cycle: &Cycle,
     snapshot: &Snapshot,
     database: &Database,
-    unserved_icons: &mut bool,
 ) -> Result<(String, bool, Value), String> {
     let details = cycle.details.as_deref().and_then(|t| render(t, snapshot));
     let state = cycle.state.as_deref().and_then(|t| render(t, snapshot));
@@ -118,14 +113,8 @@ fn plan_cycle(
     let large = icon(&cycle.large);
     let small = icon(&cycle.small);
 
-    let base = config.icon_base_url.as_deref();
-    let mut serve = |path: Option<&str>| -> Option<String> {
-        let path = path?;
-        if base.is_none() {
-            *unserved_icons = true;
-        }
-        Some(format!("{}{path}", base?))
-    };
+    let base = config.icon_base();
+    let serve = |path: Option<&str>| -> Option<String> { Some(format!("{base}{}", path?)) };
     let own_icon = |icon: &Option<Icon>| icon.as_ref()?.entry?.icon.clone();
     let generic_icon = |icon: &Option<Icon>| icon.as_ref()?.generic.map(str::to_owned);
     let value = |icon: &Option<Icon>| icon.as_ref().map(|i| i.value.to_owned());
@@ -176,10 +165,7 @@ fn plan_cycle(
             }
             (None, None) => {}
         }
-        config
-            .client_id
-            .clone()
-            .ok_or("needs your Discord application ID (client_id); nothing on it has original artwork")?
+        config.client_id().to_owned()
     };
     let legacy = legacy_app.is_some();
 
@@ -293,7 +279,7 @@ mod tests {
     #[test]
     fn legacy_entry_uses_the_original_app() {
         let snapshot = snapshot(&[(Field::Os, "Arch Linux"), (Field::Kernel, "Linux 6"), (Field::De, "KDE Plasma")]);
-        let planned = only(plan(&config(""), &snapshot, &database()));
+        let planned = only(plan(&config("legacy_apps = true"), &snapshot, &database()));
         assert_eq!(planned.client_id, "111");
         assert!(planned.legacy);
         assert_eq!(
@@ -334,32 +320,33 @@ mod tests {
     }
 
     #[test]
-    fn icon_beats_legacy_app_only_when_it_can_be_served() {
+    fn own_icon_beats_the_legacy_app() {
         let snapshot = snapshot(&[(Field::Cpu, "Ryzen 7")]);
-        let cycle = "[[cycle]]\ndetails = \"{cpu}\"\nlarge = \"cpu\"\n";
-        let with_url = Config::parse(&format!(
-            "client_id = \"999\"\nicon_base_url = \"https://example.org/\"\n{cycle}"
-        ))
+        let config = Config::parse(
+            "client_id = \"999\"\nlegacy_apps = true\n[[cycle]]\ndetails = \"{cpu}\"\nlarge = \"cpu\"\n",
+        )
         .unwrap();
-        assert_eq!(only(plan(&with_url, &snapshot, &database())).client_id, "999");
-        // No base URL: the icon cannot be shown, so fall back to the legacy app.
-        let without_url = Config::parse(&format!("client_id = \"999\"\n{cycle}")).unwrap();
-        assert_eq!(only(plan(&without_url, &snapshot, &database())).client_id, "222");
+        let planned = only(plan(&config, &snapshot, &database()));
+        assert_eq!(planned.client_id, "999");
+        assert!(!planned.legacy);
     }
 
     #[test]
-    fn legacy_can_be_turned_off() {
-        let snapshot = snapshot(&[(Field::Os, "Arch Linux"), (Field::Kernel, "Linux 6")]);
-        let planned = only(plan(&config("client_id = \"999\"\nlegacy_apps = false"), &snapshot, &database()));
-        assert_eq!(planned.client_id, "999");
-        assert_eq!(planned.activity.get("assets"), None);
+    fn works_with_no_setup() {
+        use crate::config::{DEFAULT_CLIENT_ID, DEFAULT_ICON_BASE_URL};
+        // Nothing configured: the project's application and icon address.
+        let snapshot_ = snapshot(&[(Field::Os, "CachyOS"), (Field::Kernel, "Linux 6")]);
+        let planned = only(plan(&config(""), &snapshot_, &database()));
+        assert_eq!(planned.client_id, DEFAULT_CLIENT_ID);
+        assert_eq!(planned.activity["assets"]["large_image"], format!("{DEFAULT_ICON_BASE_URL}icons/x/cachyos.png"));
 
-        let skipped = plan(&config("legacy_apps = false"), &snapshot, &database());
-        assert!(skipped.cycles.is_empty());
-        assert_eq!(
-            skipped.notes(),
-            ["card 1 skipped: needs your Discord application ID (client_id); nothing on it has original artwork"]
-        );
+        // The legacy applications are opt-in: Arch has one, but is shown
+        // through ours, with no picture in this small test database.
+        let arch = snapshot(&[(Field::Os, "Arch Linux"), (Field::Kernel, "Linux 6")]);
+        let planned = only(plan(&config(""), &arch, &database()));
+        assert_eq!(planned.client_id, DEFAULT_CLIENT_ID);
+        assert!(!planned.legacy);
+        assert_eq!(planned.activity.get("assets"), None);
     }
 
     #[test]
@@ -407,16 +394,6 @@ mod tests {
             })
         );
         assert_eq!(planned.activity["buttons"], json!([{ "label": "Dotfiles", "url": "https://example.org/d" }]));
-    }
-
-    #[test]
-    fn legacy_art_beats_a_generic_icon_and_missing_base_url_is_noted() {
-        // Ryzen has its own icon and a legacy app; without a base URL the
-        // icon cannot be served, so the legacy app is used and a note says why.
-        let config = Config::parse("client_id = \"999\"\n[[cycle]]\ndetails = \"{cpu}\"\nlarge = \"cpu\"\n").unwrap();
-        let plan = plan(&config, &snapshot(&[(Field::Cpu, "Ryzen 7")]), &database());
-        assert_eq!(plan.notes(), ["logos are not sent until the icons are published at an address (icon_base_url); until then the original artwork is used where it exists"]);
-        assert_eq!(plan.cycles[0].client_id, "222");
     }
 
     #[test]

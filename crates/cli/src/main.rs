@@ -195,7 +195,7 @@ fn print_plan(config: &Config, database: &Database) {
             "card {}: {}s through {} application {}",
             cycle.number,
             cycle.seconds,
-            if cycle.legacy { "legacy" } else { "your" },
+            if cycle.legacy { "legacy" } else { "the" },
             cycle.client_id
         );
         println!("{}\n", serde_json::to_string_pretty(&cycle.activity).unwrap());
@@ -233,7 +233,7 @@ fn run_presence(
             }
             Err(_) => {}
         }
-        let source = config.icon_base_url.as_deref().filter(|_| may_update && config.update_database);
+        let source = (may_update && config.update_database).then_some(config.icon_base());
         if let Some(newer) = updater.poll(source, Instant::now()) {
             database = newer;
         }
