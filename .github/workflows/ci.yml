@@ -41,18 +41,24 @@ jobs:
         run: |
           # Start it, find it through the port it writes down, check that a
           # second start defers to it, then quit it through the page's token.
-          mkdir apptest
+          # Several rounds, because a crash while quitting shows up only
+          # some of the time.
           cargo build --locked -p rigcord
-          target/debug/rigcord app --background --config apptest/config.toml &
-          for i in $(seq 1 50); do [ -f apptest/running-port ] && break; sleep 0.2; done
-          port=$(cat apptest/running-port)
-          [ "$(curl -fsS "http://127.0.0.1:$port/api/hello")" = "rigcord" ]
-          target/debug/rigcord app --no-open --config apptest/config.toml | grep -q 'already running'
-          token=$(curl -fsS "http://127.0.0.1:$port/" | grep -o 'TOKEN = "[0-9a-f]*"' | grep -o '[0-9a-f]\{32\}')
-          curl -fsS -H "X-Rigcord-Token: $token" "http://127.0.0.1:$port/api/state" | grep -q '"app":true'
-          curl -fsS -X POST -H "X-Rigcord-Token: $token" "http://127.0.0.1:$port/api/quit"
-          wait
-          [ ! -f apptest/running-port ]
+          for round in 1 2 3 4 5 6; do
+            rm -rf apptest && mkdir apptest
+            target/debug/rigcord app --background --config apptest/config.toml &
+            for i in $(seq 1 50); do [ -f apptest/running-port ] && break; sleep 0.2; done
+            port=$(cat apptest/running-port)
+            [ "$(curl -fsS "http://127.0.0.1:$port/api/hello")" = "rigcord" ]
+            target/debug/rigcord app --no-open --config apptest/config.toml | grep -q 'already running'
+            token=$(curl -fsS "http://127.0.0.1:$port/" | grep -o 'TOKEN = "[0-9a-f]*"' | grep -o '[0-9a-f]\{32\}')
+            curl -fsS -H "X-Rigcord-Token: $token" "http://127.0.0.1:$port/api/state" | grep -q '"app":true'
+            # Vary when the quit arrives relative to the start-up work.
+            sleep "0.$round"
+            curl -fsS -X POST -H "X-Rigcord-Token: $token" "http://127.0.0.1:$port/api/quit"
+            wait
+            [ ! -f apptest/running-port ]
+          done
 
   lint:
     name: Lint and database check

@@ -18,6 +18,21 @@ pub enum Action {
 enum Signal {
     Menu(MenuEvent),
     Tray(TrayIconEvent),
+    /// Remove the icon and end the program with this exit code.
+    Stop(i32),
+}
+
+type Stopper = Box<dyn Fn(i32) -> bool + Send + Sync>;
+static STOP: std::sync::OnceLock<Stopper> = std::sync::OnceLock::new();
+
+/// End the program from the thread that owns the tray icon, so the icon is
+/// taken down first and the exit happens where the system expects it.
+/// Exiting from another thread while that one is inside its event loop can
+/// crash on Windows and leaves a dead icon behind.
+///
+/// Returns false when no tray is running; the caller then exits itself.
+pub fn stop(code: i32) -> bool {
+    STOP.get().is_some_and(|stop| stop(code))
 }
 
 fn build() -> Result<TrayIcon, String> {
@@ -54,15 +69,20 @@ fn action(signal: Signal) -> Option<Action> {
 #[cfg(not(any(windows, target_os = "macos")))]
 pub fn run(on: impl Fn(Action) + 'static) -> Result<(), String> {
     let (send, receive) = std::sync::mpsc::channel();
-    let menu_send = send.clone();
+    let (menu_send, stopper) = (send.clone(), send.clone());
     MenuEvent::set_event_handler(Some(std::sync::Arc::new(move |event| {
         let _ = menu_send.send(Signal::Menu(event));
     })));
     TrayIconEvent::set_event_handler(Some(move |event| {
         let _ = send.send(Signal::Tray(event));
     }));
-    let _tray = build()?;
+    let tray = build()?;
+    let _ = STOP.set(Box::new(move |code| stopper.send(Signal::Stop(code)).is_ok()));
     while let Ok(signal) = receive.recv() {
+        if let Signal::Stop(code) = signal {
+            drop(tray);
+            std::process::exit(code);
+        }
         if let Some(action) = action(signal) {
             on(action);
         }
@@ -92,10 +112,21 @@ pub fn run(on: impl Fn(Action) + 'static) -> Result<(), String> {
         let _ = proxy.send_event(Signal::Tray(event));
     }));
 
+    let proxy = std::sync::Mutex::new(event_loop.create_proxy());
+    let _ = STOP.set(Box::new(move |code| {
+        proxy.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).send_event(Signal::Stop(code)).is_ok()
+    }));
+
     let mut tray = None;
     event_loop.run(move |event, _, control_flow| {
         *control_flow = ControlFlow::Wait;
         match event {
+            // Take the icon down, then let the loop end the program itself.
+            Event::UserEvent(Signal::Stop(code)) => {
+                tray = None;
+                *control_flow = ControlFlow::ExitWithCode(code);
+                return;
+            }
             // macOS wants the icon made only once the loop is running.
             Event::NewEvents(StartCause::Init) => match build() {
                 Ok(icon) => tray = Some(icon),

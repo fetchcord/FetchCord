@@ -152,14 +152,14 @@ fn run(mut args: Vec<String>) -> Result<(), String> {
             std::thread::spawn(move || {
                 let served = ui::serve(serve_path, &database, db_dir.as_deref(), port, open, Some(app));
                 // Quit was pressed on the page, or the page could not start.
-                std::process::exit(if served.is_ok() { 0 } else { 1 });
+                quit_app(if served.is_ok() { 0 } else { 1 });
             });
             let url = address.recv().map_err(|_| "the settings page could not start")?;
             let tray = tray::run(move |action| match action {
                 tray::Action::OpenSettings => ui::open_browser(&url),
                 tray::Action::Quit => {
                     ui::forget_instance(&path);
-                    std::process::exit(0);
+                    quit_app(0);
                 }
             });
             if let Err(e) = tray {
@@ -407,6 +407,20 @@ fn run_presence(
             }
         }
     }
+}
+
+/// End the background app. The thread that owns the tray icon does the
+/// exiting; without a tray, or if that thread does not react, exit here.
+fn quit_app(code: i32) {
+    if !tray::stop(code) {
+        std::process::exit(code);
+    }
+    // This may be the tray's own thread, which must get back to its loop to
+    // act on the request, so the fallback waits elsewhere.
+    std::thread::spawn(move || {
+        sleep(Duration::from_secs(3));
+        std::process::exit(code);
+    });
 }
 
 /// Let go of the console window, for a copy started at sign-in on Windows.
