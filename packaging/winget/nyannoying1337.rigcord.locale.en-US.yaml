@@ -1,5 +1,5 @@
 PackageIdentifier: nyannoying1337.rigcord
-PackageVersion: 0.3.2
+PackageVersion: 0.4.0
 PackageLocale: en-US
 Publisher: nyannoying1337
 PublisherUrl: https://github.com/nyannoying1337
@@ -18,6 +18,6 @@ Tags:
 - rich-presence
 - hardware
 - system-information
-ReleaseNotesUrl: https://github.com/nyannoying1337/rigcord/releases/tag/v0.3.2
+ReleaseNotesUrl: https://github.com/nyannoying1337/rigcord/releases/tag/v0.4.0
 ManifestType: defaultLocale
 ManifestVersion: 1.6.0
