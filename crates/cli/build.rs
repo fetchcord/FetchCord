@@ -21,10 +21,11 @@ fn main() {
     // The icons also ship inside the binary, so the settings page can show
     // them without a network. Discord never sees these copies: it loads icons
     // from wherever the database is published.
-    let mut paths: Vec<&String> = index
+    let mut paths: Vec<&str> = index
         .generic
         .values()
         .chain(index.categories.values().flatten().filter_map(|entry| entry.icon.as_ref()))
+        .map(|address| db::icon_file(address))
         .collect();
     paths.sort();
     paths.dedup();

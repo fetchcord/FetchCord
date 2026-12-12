@@ -97,7 +97,8 @@ pub struct Entry {
     pub name: String,
     #[serde(rename = "match")]
     pub patterns: Vec<String>,
-    /// Path relative to the index, e.g. `icons/os/arch.png`.
+    /// Address relative to the index, with a content version:
+    /// `icons/os/arch.png?v=1a2b3c4d`. See [`crate::icon_file`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub icon: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

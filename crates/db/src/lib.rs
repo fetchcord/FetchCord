@@ -10,6 +10,6 @@ mod compile;
 mod matcher;
 mod schema;
 
-pub use compile::{compile, slugify, Problem};
+pub use compile::{compile, icon_file, slugify, Problem};
 pub use matcher::{build_regex, Database, LoadError};
 pub use schema::{Category, Entry, EntryFile, Index, INDEX_VERSION};

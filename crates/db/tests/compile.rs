@@ -29,11 +29,20 @@ fn compiles_a_valid_entry_with_icon() {
     let index = db::compile(&dir).unwrap();
     let entry = &index.categories[&db::Category::Os][0];
     assert_eq!(entry.id, "arch");
-    assert_eq!(entry.icon.as_deref(), Some("icons/os/arch.png"));
+    // The address carries a version taken from the icon's content.
+    let icon = entry.icon.clone().unwrap();
+    assert_eq!(icon, "icons/os/arch.png?v=69691905");
+    assert_eq!(db::icon_file(&icon), "icons/os/arch.png");
     assert_eq!(
         serde_json::to_string(&index).unwrap(),
-        r#"{"version":1,"categories":{"os":[{"id":"arch","name":"Arch Linux","match":["\\barch\\b"],"icon":"icons/os/arch.png"}]}}"#
+        r#"{"version":1,"categories":{"os":[{"id":"arch","name":"Arch Linux","match":["\\barch\\b"],"icon":"icons/os/arch.png?v=69691905"}]}}"#
     );
+
+    // A changed icon gets a new address; the same bytes always give the same one.
+    fs::write(dir.join("icons/os/arch.png"), [1u8; 16]).unwrap();
+    let changed = db::compile(&dir).unwrap().categories[&db::Category::Os][0].icon.clone().unwrap();
+    assert_ne!(changed, icon);
+    assert!(changed.starts_with("icons/os/arch.png?v="));
 }
 
 #[test]

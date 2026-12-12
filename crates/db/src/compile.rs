@@ -185,13 +185,26 @@ fn check_icon_path(root: &Path, folder: &str, icon: &str) -> Result<String, Stri
         return Err(format!("icon must be one of: {}", ICON_EXTENSIONS.join(", ")));
     }
     let relative = format!("icons/{folder}/{icon}");
-    let size = fs::metadata(root.join(&relative))
-        .map_err(|_| format!("icon file `{relative}` does not exist"))?
-        .len();
+    let bytes = fs::read(root.join(&relative)).map_err(|_| format!("icon file `{relative}` does not exist"))?;
+    let size = bytes.len() as u64;
     if size > MAX_ICON_BYTES {
         return Err(format!("icon is {} KiB; the limit is {} KiB", size / 1024, MAX_ICON_BYTES / 1024));
     }
-    Ok(relative)
+    // Discord's image proxy caches by address, failures included, and for a
+    // long time. A version taken from the content gives a changed icon (or
+    // one that was briefly unreachable) a fresh address.
+    Ok(format!("{relative}?v={:08x}", fnv1a(&bytes)))
+}
+
+/// The file an icon address from the index refers to, without its version.
+pub fn icon_file(address: &str) -> &str {
+    address.split('?').next().unwrap_or(address)
+}
+
+/// 32-bit FNV-1a: tiny, stable across platforms, and plenty to tell two
+/// versions of one icon apart.
+fn fnv1a(bytes: &[u8]) -> u32 {
+    bytes.iter().fold(0x811c_9dc5, |hash, byte| (hash ^ u32::from(*byte)).wrapping_mul(0x0100_0193))
 }
 
 /// Directory children in name order, so output never depends on the filesystem.
