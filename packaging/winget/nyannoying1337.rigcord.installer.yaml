@@ -1,15 +1,15 @@
 PackageIdentifier: nyannoying1337.rigcord
-PackageVersion: 0.4.0
+PackageVersion: 0.4.1
 InstallerType: zip
 NestedInstallerType: portable
 NestedInstallerFiles:
-- RelativeFilePath: rigcord-v0.4.0-x86_64-pc-windows-msvc\rigcord-app.exe
+- RelativeFilePath: rigcord-v0.4.1-x86_64-pc-windows-msvc\rigcord-app.exe
   PortableCommandAlias: rigcord-app
-- RelativeFilePath: rigcord-v0.4.0-x86_64-pc-windows-msvc\rigcord.exe
+- RelativeFilePath: rigcord-v0.4.1-x86_64-pc-windows-msvc\rigcord.exe
   PortableCommandAlias: rigcord
 Installers:
 - Architecture: x64
-  InstallerUrl: https://github.com/nyannoying1337/rigcord/releases/download/v0.4.0/rigcord-v0.4.0-x86_64-pc-windows-msvc.zip
-  InstallerSha256: CA3420F589C2889273E031E3209D1D4CA49C81374B01D63E4D21331EBB6B0825
+  InstallerUrl: https://github.com/nyannoying1337/rigcord/releases/download/v0.4.1/rigcord-v0.4.1-x86_64-pc-windows-msvc.zip
+  InstallerSha256: 395B160C2F8E5F1DB8EB546154A3E9E138C31C165561920C86803F752D725E7A
 ManifestType: installer
 ManifestVersion: 1.6.0
