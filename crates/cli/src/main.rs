@@ -1,6 +1,7 @@
 mod autostart;
 mod config;
 mod presence;
+mod games;
 mod share;
 mod tray;
 mod ui;
@@ -303,6 +304,7 @@ fn run_presence(
     // different one reconnect.
     let mut connection: Option<(String, rpc::Client)> = None;
     let mut waiting_for_discord = false;
+    let mut paused_for_game = false;
     let mut shown_notes: Vec<String> = Vec::new();
     let mut config_error = String::new();
 
@@ -346,6 +348,20 @@ fn run_presence(
         }
 
         for cycle in &plan.cycles {
+            if config.pause_for_games && games::running() {
+                // Dropping the connection clears the presence, leaving the
+                // profile to the game. Look again shortly.
+                if connection.take().is_some() || !paused_for_game {
+                    eprintln!("a game is running; the presence is paused until it ends");
+                }
+                paused_for_game = true;
+                sleep(RETRY);
+                break;
+            }
+            if paused_for_game {
+                eprintln!("the game ended; showing the presence again");
+                paused_for_game = false;
+            }
             if connection.as_ref().is_some_and(|(id, _)| *id != cycle.client_id) {
                 connection = None; // dropping the client closes the socket
             }

@@ -114,6 +114,14 @@ pub struct Config {
     /// Answer a plain /specs from this computer when several are running.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub specs_main: bool,
+    /// Rows left off the /specs card, by name ("drives", "computer", ...).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub specs_hide: Vec<String>,
+    /// Look for a newer release and say so in the settings page.
+    pub check_updates: bool,
+    /// Clear the presence while a game started through Steam is running.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub pause_for_games: bool,
     pub legacy_apps: bool,
     pub fastfetch: String,
     pub fields: BTreeMap<String, String>,
@@ -194,6 +202,9 @@ impl Default for Config {
             specs_url: None,
             specs_name: None,
             specs_main: false,
+            specs_hide: Vec::new(),
+            check_updates: true,
+            pause_for_games: false,
             legacy_apps: false,
             fastfetch: "fastfetch".into(),
             fields: BTreeMap::new(),
@@ -262,6 +273,11 @@ impl Config {
         config.specs_name = config.specs_name.map(|v| v.trim().to_owned()).filter(|v| !v.is_empty());
         if config.specs_name.as_ref().is_some_and(|name| name.chars().count() > 32) {
             errors.push("specs_name must be at most 32 characters".into());
+        }
+        for row in &config.specs_hide {
+            if !crate::share::CARD_ROWS.contains(&row.as_str()) {
+                errors.push(format!("specs_hide: `{row}` is not a row of the card; the rows are {}", crate::share::CARD_ROWS.join(", ")));
+            }
         }
         if let Some(url) = &mut config.specs_url {
             // Plain http only for a service being developed on this machine.

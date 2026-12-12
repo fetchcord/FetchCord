@@ -1,0 +1,17 @@
+pkgbase = rigcord
+	pkgdesc = Show your system information as Discord Rich Presence
+	pkgver = 0.3.1
+	pkgrel = 1
+	url = https://github.com/nyannoying1337/rigcord
+	arch = x86_64
+	arch = aarch64
+	license = MIT
+	makedepends = cargo
+	depends = gcc-libs
+	optdepends = fastfetch: fuller hardware detection
+	optdepends = discord: the client rigcord talks to
+	options = !lto
+	source = rigcord-0.3.1.tar.gz::https://github.com/nyannoying1337/rigcord/archive/refs/tags/v0.3.1.tar.gz
+	sha256sums = a9c81dd552f0884f262917e3f528a52a2bbd5bca4c331a00b3bde76920de2552
+
+pkgname = rigcord

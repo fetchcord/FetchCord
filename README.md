@@ -87,11 +87,23 @@ details and no account. The card is named after the kind of computer
 ("Desktop"), not its hostname, and you can rename it. **Unlink** forgets the
 link on that computer.
 
+**Rows on the card** in the settings page chooses what is posted: untick
+drives, the mainboard or anything else you would rather keep to yourself.
+
 With rigcord on several computers, the command's `computer` option lists the
 ones running, and **Default computer** decides which answers a plain `/specs`.
 
 The relay service is in [service/specs](service/specs), and
 [PRIVACY.md](PRIVACY.md) says exactly what it sees.
+
+## Staying out of the way
+
+- **Pause for games** (off by default) clears the presence while a game
+  started through Steam is running, so your profile shows the game. It
+  works on Linux and Windows; games from other launchers are not detected.
+- **New versions**: once a day rigcord asks GitHub whether a newer release
+  exists and, if so, says so in the settings page. It never downloads or
+  installs anything itself. Turn it off with `check_updates = false`.
 
 ## Starting at login
 

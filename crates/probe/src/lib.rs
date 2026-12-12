@@ -146,10 +146,15 @@ pub struct Choice {
 pub type Choices = BTreeMap<Field, Vec<Choice>>;
 
 /// Names that virtual display drivers and adapters give themselves.
-const VIRTUAL: [&str; 22] = [
+const VIRTUAL: &[&str] = &[
     "virtual", "parsec", "oculus", "steamvr", "iddcx", "indirect display", "vdd", "sudovda", "sudomaker",
     "spacedesk", "dummy", "headless", "remote display", "microsoft basic", "hyper-v", "llvmpipe", "mtt1337",
     "meta quest", "sunshine", "moonlight", "citrix", "rdp",
+    // Virtual display drivers and remote-desktop tools.
+    "amyuni", "usbmmidd", "splashtop", "teamviewer", "anydesk", "rustdesk", "luna display", "duet display",
+    "vnc", "vmware", "virtualbox", "qxl", "virtio", "parallels",
+    // VR headsets, which systems list as displays.
+    "valve index", "htc vive", "pimax", "varjo", "bigscreen beyond", "psvr",
 ];
 
 pub fn is_virtual(name: &str) -> bool {

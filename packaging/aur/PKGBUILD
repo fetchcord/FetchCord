@@ -1,0 +1,46 @@
+# Maintainer: nyannoying1337 <17437302+nyannoying1337@users.noreply.github.com>
+pkgname=rigcord
+pkgver=0.3.1
+pkgrel=1
+pkgdesc="Show your system information as Discord Rich Presence"
+arch=('x86_64' 'aarch64')
+url="https://github.com/nyannoying1337/rigcord"
+license=('MIT')
+depends=('gcc-libs')
+makedepends=('cargo')
+optdepends=('fastfetch: fuller hardware detection'
+            'discord: the client rigcord talks to')
+# The C parts of the TLS library do not link with makepkg's LTO flags.
+options=('!lto')
+source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")
+sha256sums=('a9c81dd552f0884f262917e3f528a52a2bbd5bca4c331a00b3bde76920de2552')
+
+prepare() {
+  cd "$pkgname-$pkgver"
+  export RUSTUP_TOOLCHAIN=stable
+  cargo fetch --locked --target "$(rustc -vV | sed -n 's/host: //p')"
+}
+
+build() {
+  cd "$pkgname-$pkgver"
+  export RUSTUP_TOOLCHAIN=stable
+  export CARGO_TARGET_DIR=target
+  cargo build --frozen --release -p rigcord
+}
+
+check() {
+  cd "$pkgname-$pkgver"
+  export RUSTUP_TOOLCHAIN=stable
+  cargo test --frozen --release -p rigcord -p probe -p db -p rpc
+}
+
+package() {
+  cd "$pkgname-$pkgver"
+  install -Dm755 target/release/rigcord "$pkgdir/usr/bin/rigcord"
+  # The menu entry starts the background app, not the terminal tool.
+  sed 's/^Exec=rigcord$/Exec=rigcord app/' packaging/rigcord.desktop |
+    install -Dm644 /dev/stdin "$pkgdir/usr/share/applications/rigcord.desktop"
+  install -Dm644 packaging/rigcord.svg "$pkgdir/usr/share/icons/hicolor/scalable/apps/rigcord.svg"
+  install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+  install -Dm644 db/icons/NOTICE.md "$pkgdir/usr/share/licenses/$pkgname/NOTICE.md"
+}

@@ -168,6 +168,11 @@ pub fn name(config: &Config, snapshot: &Snapshot) -> String {
     name.chars().filter(|c| !c.is_control()).take(32).collect()
 }
 
+/// The rows a card can have, as named in `specs_hide`.
+pub const CARD_ROWS: [&str; 12] = [
+    "system", "computer", "processor", "graphics", "memory", "storage", "drives", "displays", "desktop", "shell", "battery", "uptime",
+];
+
 /// The card: everything on one message, each drive and display on its own line.
 pub fn card(config: &Config, snapshot: &Snapshot, database: &Database) -> Value {
     let get = |field: Field| snapshot.get(field).map(str::to_owned);
@@ -218,6 +223,7 @@ pub fn card(config: &Config, snapshot: &Snapshot, database: &Database) -> Value 
     ];
     let fields: Vec<Value> = rows
         .into_iter()
+        .filter(|(name, _, _)| !config.specs_hide.iter().any(|hidden| hidden.eq_ignore_ascii_case(name)))
         .filter_map(|(name, value, inline)| {
             let value: String = value?.chars().take(1024).collect();
             Some(json!({ "name": name, "value": value, "inline": inline }))
@@ -381,6 +387,13 @@ mod tests {
         assert_eq!(field("Drives"), Some(json!("`/`  1 / 2\n`/mnt/games`  2 / 4")));
         assert_eq!(field("Shell"), None);
         assert!(card["thumbnail"]["url"].as_str().unwrap().contains("icons/os/arch"));
+
+        // Rows the user switched off stay off the card.
+        config.specs_hide = vec!["drives".into(), "computer".into()];
+        let card = super::card(&config, &snapshot, &database());
+        let names: Vec<&str> = card["fields"].as_array().unwrap().iter().filter_map(|f| f["name"].as_str()).collect();
+        assert_eq!(names, ["System", "Storage"]);
+        assert!(CARD_ROWS.iter().all(|row| row.chars().all(|c| c.is_ascii_lowercase())));
 
         config.specs_name = Some("  Battlestation  ".into());
         assert_eq!(name(&config, &snapshot), "Battlestation");

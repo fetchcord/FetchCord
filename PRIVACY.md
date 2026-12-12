@@ -17,6 +17,10 @@ Your hostname and user name are not on any default card.
 - **The database**, once at start and once a day: one file, `index.json`,
   from the project's GitHub Pages site. The request carries rigcord's version number
   and nothing about you or your hardware. Turn it off with `update_database = false`.
+- **The version check**, once at start and once a day: rigcord asks GitHub
+  where the latest release is, and reads the version number from the
+  answer. The request carries rigcord's version number and nothing else.
+  Turn it off with `check_updates = false`.
 - **Logos** are not downloaded by rigcord. Discord fetches them by address
   when it shows a card.
 

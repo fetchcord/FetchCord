@@ -160,6 +160,12 @@
   .det .pick .opt input { width: 14px; height: 14px; margin: 0; flex: none; accent-color: var(--accent); }
   .det .pick .opt.virt span { color: var(--muted); }
   .det .pick em { font-style: normal; font-size: 11px; color: var(--faint); border: 1px solid var(--line); border-radius: 4px; padding: 0 5px; flex: none; }
+  .rows { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px 14px; font-size: 13px; }
+  .rows label { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+  .rows input { width: 14px; height: 14px; margin: 0; accent-color: var(--accent); }
+  .rail .newer { display: block; margin: 14px 8px 0; padding: 10px 12px; border: 1px solid var(--accent); border-radius: 8px; text-decoration: none; color: inherit; font-size: 12px; }
+  .rail .newer strong { display: block; font-size: 13px; margin-bottom: 2px; }
+  .rail .newer span { color: var(--muted); }
   .det .pick p { margin: 0; font-size: 12px; color: var(--faint); }
   .det .hide { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 12px; }
   .foot { margin-top: 16px; }
@@ -308,7 +314,7 @@ function changed() { say("Unsaved changes", "dirty"); clearTimeout(timer); timer
 
 // What the server expects: the same shape as the config file.
 function payload() {
-  return { client_id: cfg.client_id || null, icon_base_url: cfg.icon_base_url || null, specs_url: cfg.specs_url || null, specs_name: cfg.specs_name || null, specs_main: cfg.specs_main, update_database: cfg.update_database, legacy_apps: cfg.legacy_apps,
+  return { client_id: cfg.client_id || null, icon_base_url: cfg.icon_base_url || null, specs_url: cfg.specs_url || null, specs_name: cfg.specs_name || null, specs_main: cfg.specs_main, specs_hide: cfg.specs_hide, check_updates: cfg.check_updates, pause_for_games: cfg.pause_for_games, update_database: cfg.update_database, legacy_apps: cfg.legacy_apps,
     fastfetch: cfg.fastfetch, fields: cfg.fields, pick: cfg.pick, button: cfg.button,
     cycle: cfg.cycle.map(c => ({ details: c.details || null, state: c.state || null, large: c.large || null,
       small: c.small || null, seconds: Number(c.seconds) || 0 })) };
@@ -340,7 +346,9 @@ function drawRail() {
   ];
   put($("rail"), tabs.map(([id, label, count, alert]) => h("button", { className: "tab", "aria-current": id === tab ? "page" : "false",
     onclick: () => { tab = id; menuOpen = false; drawRail(); drawPage(); $("page").parentElement.scrollTop = 0; } },
-    icon(id), label, count ? h("b", { className: alert ? "alert" : "" }, count) : null)));
+    icon(id), label, count ? h("b", { className: alert ? "alert" : "" }, count) : null)).concat(
+    state.newer ? [h("a", { className: "newer", href: state.releases, target: "_blank", rel: "noopener" },
+      h("strong", {}, `Version ${state.newer} is available`), h("span", {}, `You have ${state.version}. Open the downloads page.`))] : []));
 }
 
 /* ---------- rotation ---------- */
@@ -566,6 +574,14 @@ function pageConnection() {
       share.available && share.state === "linked" && item("Default computer", "With rigcord running on several computers, a plain /specs is answered by this one.",
         h("span", { className: "switch" }, h("input", { type: "checkbox", checked: cfg.specs_main, "aria-label": "Answer a plain /specs from this computer",
           onchange: e => { cfg.specs_main = e.target.checked; changed(); } }), h("i"))),
+      share.available && share.state === "linked" && item("Rows on the card", "Untick anything you would rather not post, such as drive paths or the mainboard.",
+        h("div", { className: "rows" }, state.card_rows.map(row => h("label", {},
+          h("input", { type: "checkbox", checked: !cfg.specs_hide.includes(row), onchange: e => {
+            cfg.specs_hide = e.target.checked ? cfg.specs_hide.filter(r => r !== row) : [...cfg.specs_hide, row]; changed(); } }),
+          row[0].toUpperCase() + row.slice(1))))),
+      state.games_detected && item("Pause for games", "Clear the presence while a game started through Steam is running, so your profile shows the game. Games from other launchers are not detected.",
+        h("span", { className: "switch" }, h("input", { type: "checkbox", checked: cfg.pause_for_games, "aria-label": "Pause the presence while a Steam game runs",
+          onchange: e => { cfg.pause_for_games = e.target.checked; changed(); } }), h("i"))),
       state.app && item("Running in the background", "rigcord keeps running after you close this page. Open it again to come back here.",
         h("button", { className: "btn", onclick: async () => {
           try { await api("/api/quit", {}); } catch (_) {}
@@ -577,6 +593,9 @@ function pageConnection() {
       item("Database updates", "Fetch new entries from the icon address when rigcord starts and once a day.",
         h("span", { className: "switch" }, h("input", { type: "checkbox", checked: cfg.update_database, "aria-label": "Update the database automatically",
           onchange: e => { cfg.update_database = e.target.checked; changed(); } }), h("i"))),
+      item("New versions", `Look once a day for a newer rigcord and say so here. This is version ${state.version}.`,
+        h("span", { className: "switch" }, h("input", { type: "checkbox", checked: cfg.check_updates, "aria-label": "Look for new versions",
+          onchange: e => { cfg.check_updates = e.target.checked; changed(); } }), h("i"))),
       item("Original artwork", "Where an entry has no logo of its own, show the original FetchCord's artwork. Those cards appear under that application's name.",
         h("span", { className: "switch" }, h("input", { type: "checkbox", checked: cfg.legacy_apps, "aria-label": "Use original artwork as a fallback",
           onchange: e => { cfg.legacy_apps = e.target.checked; changed(); } }), h("i"))),
@@ -658,7 +677,7 @@ async function start() {
   $("save-key").textContent = /Mac/.test(navigator.platform) ? "⌘S" : "Ctrl S";
   state = await api("/api/state");
   const c = state.config;
-  cfg = { client_id: c.client_id || "", icon_base_url: c.icon_base_url || "", specs_url: c.specs_url || "", specs_name: c.specs_name || "", specs_main: !!c.specs_main, update_database: c.update_database, legacy_apps: c.legacy_apps, fastfetch: c.fastfetch,
+  cfg = { client_id: c.client_id || "", icon_base_url: c.icon_base_url || "", specs_url: c.specs_url || "", specs_name: c.specs_name || "", specs_main: !!c.specs_main, specs_hide: c.specs_hide || [], check_updates: c.check_updates !== false, pause_for_games: !!c.pause_for_games, update_database: c.update_database, legacy_apps: c.legacy_apps, fastfetch: c.fastfetch,
     fields: { ...c.fields }, pick: Object.fromEntries(Object.entries(c.pick || {}).map(([k, v]) => [k, [...v]])), button: (c.button || []).map(b => ({ ...b })), cycle: c.cycle.map(x => ({ ...x })) };
   $("file").textContent = state.exists ? state.path : `${state.path} (created when you save)`;
   $("save").onclick = save;

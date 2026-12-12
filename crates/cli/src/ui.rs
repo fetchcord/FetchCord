@@ -48,6 +48,23 @@ struct Ui<'a> {
     port: u16,
     /// A /specs link that is under way, shared with the thread doing it.
     link: Arc<Mutex<Link>>,
+    /// The version of a newer release, once one was found.
+    newer: Arc<Mutex<Option<String>>>,
+}
+
+/// Look for a newer release now and once a day, unless switched off.
+fn watch_releases(config_path: PathBuf) -> Arc<Mutex<Option<String>>> {
+    let newer: Arc<Mutex<Option<String>>> = Arc::default();
+    let found = newer.clone();
+    std::thread::spawn(move || loop {
+        if Config::load(Some(config_path.clone())).unwrap_or_default().check_updates {
+            if let Some(version) = crate::update::newer_release() {
+                *found.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(version);
+            }
+        }
+        std::thread::sleep(crate::update::EVERY);
+    });
+    newer
 }
 
 /// Where linking stands. `attempt` goes up on every Link and Cancel, so a
@@ -140,6 +157,7 @@ pub fn serve(
     let server = Server::http(("127.0.0.1", port)).map_err(|e| format!("could not start: {e}"))?;
     let port = server.server_addr().to_ip().map(|a| a.port()).ok_or("could not find the port")?;
     let url = format!("http://127.0.0.1:{port}/");
+    let newer = watch_releases(config_path.clone());
 
     let ui = Ui {
         config_path,
@@ -152,6 +170,7 @@ pub fn serve(
         quit: Cell::new(false),
         port,
         link: Arc::default(),
+        newer,
     };
 
     let note = ui.app.is_some().then(|| port_file(&ui.config_path));
@@ -277,6 +296,11 @@ impl Ui<'_> {
 
         json!({
             "app": self.app.is_some(),
+            "version": env!("CARGO_PKG_VERSION"),
+            "newer": self.newer.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clone(),
+            "releases": crate::update::RELEASES,
+            "games_detected": crate::games::DETECTED_HERE,
+            "card_rows": share::CARD_ROWS,
             "autostart": autostart_enabled(),
             "path": self.config_path.display().to_string(),
             "exists": self.config_path.exists(),

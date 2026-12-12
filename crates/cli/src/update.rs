@@ -46,6 +46,37 @@ pub fn fetch(base: &str) -> Result<Database, String> {
     Database::from_json(&body).map_err(|e| format!("{url}: {e}"))
 }
 
+/// Where releases are published.
+pub const RELEASES: &str = "https://github.com/nyannoying1337/rigcord/releases/latest";
+
+/// The version of the latest release, if it is newer than this copy.
+///
+/// Asks the releases page where "latest" points and reads the version out
+/// of that address; nothing is downloaded and nothing about this computer
+/// is sent beyond rigcord's own version.
+pub fn newer_release() -> Option<String> {
+    let agent = ureq::AgentBuilder::new()
+        .timeout(TIMEOUT)
+        .redirects(0)
+        .user_agent(concat!("rigcord/", env!("CARGO_PKG_VERSION")))
+        .build();
+    let response = agent.get(RELEASES).call().ok()?;
+    let latest = version_in(response.header("location")?)?;
+    newer(&latest, env!("CARGO_PKG_VERSION")).then_some(latest)
+}
+
+/// "1.2.3" out of ".../releases/tag/v1.2.3".
+fn version_in(address: &str) -> Option<String> {
+    let version = address.rsplit_once("/tag/v")?.1;
+    let plain = !version.is_empty() && version.len() <= 20 && version.split('.').all(|part| part.parse::<u32>().is_ok());
+    plain.then(|| version.to_owned())
+}
+
+fn newer(latest: &str, current: &str) -> bool {
+    let numbers = |version: &str| version.split('.').filter_map(|part| part.parse::<u32>().ok()).collect::<Vec<_>>();
+    numbers(latest) > numbers(current)
+}
+
 /// Decides when a running copy fetches, and remembers what it last said so
 /// the same message is not printed every rotation.
 #[derive(Default)]
@@ -88,6 +119,22 @@ impl Updater {
             eprintln!("{message}");
             self.said = message;
         }
+    }
+}
+
+#[cfg(test)]
+mod release_tests {
+    use super::{newer, version_in};
+
+    #[test]
+    fn reads_and_compares_versions() {
+        assert_eq!(version_in("https://github.com/o/r/releases/tag/v0.10.2").as_deref(), Some("0.10.2"));
+        assert_eq!(version_in("https://github.com/o/r/releases"), None);
+        assert_eq!(version_in("https://github.com/o/r/releases/tag/v1.2.3-<script>"), None);
+        assert!(newer("0.10.0", "0.9.9"));
+        assert!(newer("0.3.2", "0.3.1"));
+        assert!(!newer("0.3.1", "0.3.1"));
+        assert!(!newer("0.3.0", "0.3.1"));
     }
 }
 
