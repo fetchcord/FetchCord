@@ -90,6 +90,12 @@ link on that computer.
 **Rows on the card** in the settings page chooses what is posted: untick
 drives, the mainboard or anything else you would rather keep to yourself.
 
+`/specs-compare @someone` puts your computer next to theirs in one message.
+Both of you need rigcord running and linked. Nothing is read from either
+computer until the person you asked presses **Compare**; they can also
+decline, and **Allow comparisons** in the settings page turns it off
+altogether.
+
 With rigcord on several computers, the command's `computer` option lists the
 ones running, and **Default computer** decides which answers a plain `/specs`.
 

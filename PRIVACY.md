@@ -49,6 +49,15 @@ command. The service passes a one-time reply address to your rigcord, which
 reads the hardware at that moment and posts the card to Discord directly.
 The hardware details do not pass through the service.
 
+**When someone uses /specs-compare.** The person asked gets a message with
+**Compare** and **Decline** buttons that only they can use. Until they press
+Compare, nothing is read from either computer. When they do, both rigcords
+send the rows of their card to the service, which holds them in memory for
+the moment it takes to build one message, sends that message to Discord and
+keeps nothing. This is the only time hardware details pass through the
+service. Rows you unticked are not sent, and **Allow comparisons** off means
+your rigcord never answers such a request.
+
 **What the service stores:** nothing about any person or computer. Its
 database has one row, recording which commands are registered with Discord.
 There is no list of linked accounts and no log of commands kept by the

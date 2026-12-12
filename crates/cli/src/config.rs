@@ -117,6 +117,9 @@ pub struct Config {
     /// Rows left off the /specs card, by name ("drives", "computer", ...).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub specs_hide: Vec<String>,
+    /// Hand this computer's card to the service for /specs-compare, once
+    /// the person asked has agreed in Discord.
+    pub specs_compare: bool,
     /// Look for a newer release and say so in the settings page.
     pub check_updates: bool,
     /// Clear the presence while a game started through Steam is running.
@@ -203,6 +206,7 @@ impl Default for Config {
             specs_name: None,
             specs_main: false,
             specs_hide: Vec::new(),
+            specs_compare: true,
             check_updates: true,
             pause_for_games: false,
             legacy_apps: false,

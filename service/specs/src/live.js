@@ -31,9 +31,31 @@ export function answer(computers, path, body) {
   return null;
 }
 
+/** Ask the default computer for its card and wait for the answer.
+ * `pending` maps request ids to the functions that settle them. */
+export function collect(computers, pending, wait = 4000) {
+  const chosen = pick(computers, "");
+  if (!chosen) return Promise.resolve({ offline: true });
+  const id = crypto.randomUUID();
+  return new Promise(resolve => {
+    const timer = setTimeout(() => { pending.delete(id); resolve({ silent: true }); }, wait);
+    pending.set(id, card => { clearTimeout(timer); pending.delete(id); resolve({ card }); });
+    chosen.send(JSON.stringify({ want: { id } }));
+  });
+}
+
+/** A message from a computer: hand a card to whoever is waiting for it. */
+export function deliver(pending, text) {
+  let message;
+  try { message = JSON.parse(text); } catch { return; }
+  const card = message?.card;
+  if (card && typeof card.id === "string") pending.get(card.id)?.(card);
+}
+
 export class Live {
   constructor(ctx) {
     this.ctx = ctx;
+    this.pending = new Map();   // comparisons waiting for a card; memory only
     // Keep-alives are answered without waking this object up.
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong"));
   }
@@ -45,6 +67,7 @@ export class Live {
   async fetch(request) {
     const url = new URL(request.url);
     if (request.headers.get("upgrade") !== "websocket") {
+      if (url.pathname === "/collect") return json(await collect(this.computers(), this.pending));
       const body = request.method === "POST" ? await request.json() : {};
       const reply = answer(this.computers(), url.pathname, body);
       return reply ? json(reply) : json({ error: "not found" }, 404);
@@ -62,7 +85,7 @@ export class Live {
     return new Response(null, { status: 101, webSocket: pair[0] });
   }
 
-  webSocketMessage() {}
+  webSocketMessage(socket, message) { if (typeof message === "string") deliver(this.pending, message); }
   webSocketClose(socket, code) { try { socket.close(code === 1005 ? 1000 : code); } catch { /* already closed */ } }
   webSocketError(socket) { try { socket.close(1011); } catch { /* already closed */ } }
 }

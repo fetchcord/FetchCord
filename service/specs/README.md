@@ -18,7 +18,11 @@ computer, and says so when it is not.
 - `/specs` posts the card for everyone in the chat.
 - `/specs-private` shows it only to you.
 
-Both take an optional `computer`, filled in from the computers that are
+- `/specs-compare @someone` asks that person, with buttons only they can
+  use, and on their yes posts both computers in one message. For that
+  message alone, both cards pass through the service, in memory.
+
+The first two take an optional `computer`, filled in from the computers that are
 running right now. Without it, the computer marked **Default computer** in
 rigcord answers, or else the one that connected last.
 

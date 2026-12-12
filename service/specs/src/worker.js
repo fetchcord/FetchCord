@@ -9,6 +9,10 @@
 //   browser   GET  /callback       the end of Discord's sign-in
 //   rigcord   POST /v1/link        an approval given inside the Discord app
 //   rigcord   GET  /v1/live        the open connection (a WebSocket)
+//
+// The one exception to "never pass through here" is /specs-compare: once
+// the person asked has agreed, both computers' cards are held in memory
+// for the moment it takes to build one message from them.
 
 import { COMMANDS, register } from "./commands.js";
 export { Live } from "./live.js";
@@ -17,9 +21,9 @@ const DISCORD = "https://discord.com/api/v10";
 const EPHEMERAL = 64;
 
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     try {
-      return await route(request, env);
+      return await route(request, env, ctx);
     } catch (error) {
       console.error(error);
       return json({ error: "something went wrong" }, 500);
@@ -27,13 +31,13 @@ export default {
   },
 };
 
-async function route(request, env) {
+async function route(request, env, ctx) {
   const url = new URL(request.url);
   // A HEAD request (how link checkers ask whether a page exists) gets the
   // same answer as GET; the runtime leaves the body off.
   const method = request.method === "HEAD" ? "GET" : request.method;
   switch (`${method} ${url.pathname}`) {
-    case "POST /interactions": return interactions(request, env);
+    case "POST /interactions": return interactions(request, env, ctx);
     case "GET /callback": return callback(url, env);
     case "POST /v1/link": return link(request, env);
     case "GET /v1/about": return json({ client_id: env.DISCORD_CLIENT_ID });
@@ -61,8 +65,8 @@ function unhex(text) {
   if (typeof text !== "string" || text.length % 2 || /[^0-9a-f]/i.test(text)) return null;
   return Uint8Array.from(text.match(/../g) ?? [], pair => parseInt(pair, 16));
 }
-const clean = (value, max) => typeof value === "string"
-  ? value.replace(/[\u0000-\u001f\u007f]/g, " ").trim().slice(0, max) : "";
+const clean = (value, max, lines = false) => typeof value === "string"
+  ? value.replace(lines ? /[\u0000-\u0009\u000b-\u001f\u007f]/g : /[\u0000-\u001f\u007f]/g, " ").trim().slice(0, max) : "";
 
 /* ---------- proof of who a rigcord install belongs to ---------- */
 
@@ -158,7 +162,7 @@ async function live(request, url, env) {
 
 /* ---------- Discord's side ---------- */
 
-async function interactions(request, env) {
+async function interactions(request, env, ctx) {
   const body = await request.text();
   const key = unhex(env.DISCORD_PUBLIC_KEY), signature = unhex(request.headers.get("x-signature-ed25519"));
   const timestamp = request.headers.get("x-signature-timestamp") ?? "";
@@ -182,9 +186,11 @@ async function interactions(request, env) {
     const choices = names.filter(n => n.toLowerCase().includes(typed)).slice(0, 25).map(n => ({ name: n, value: n }));
     return json({ type: 8, data: { choices } });
   }
-  if (interaction.type !== 2) return json({ error: "unsupported" }, 400);
-
   const say = content => json({ type: 4, data: { content, flags: EPHEMERAL, allowed_mentions: { parse: [] } } });
+  if (interaction.type === 3) return answered(interaction, String(user.id), env, ctx, say);
+  if (interaction.type !== 2) return json({ error: "unsupported" }, 400);
+  if (interaction.data.name === "specs-compare") return compare(interaction, String(user.id), env, say);
+
   const hidden = interaction.data.name === "specs-private";
   if (interaction.data.name !== "specs" && !hidden) return say("Unknown command.");
 
@@ -208,6 +214,7 @@ const PRIVACY = [
   ["Linking", "You sign in to Discord once. The service learns your Discord account ID, discards Discord's access token, and hands your rigcord a signed pass that is kept only on your computer."],
   ["While rigcord runs", "rigcord keeps one connection open to this service. The service holds it in memory with the name you gave the computer. When rigcord stops, that is gone."],
   ["When you type /specs", "Discord tells this service which account ran the command. The service passes a one-time reply address to your rigcord, which reads the hardware and posts the card to Discord itself. Hardware details do not pass through this service."],
+  ["When someone uses /specs-compare", "The person asked gets buttons only they can use. Nothing is read from either computer until they press Compare. Then both rigcords send their card to this service, which holds the two in memory for the moment it takes to build one message, and keeps nothing. This is the only time hardware details pass through this service, and each person can switch it off in rigcord."],
   ["Others involved", "The posted card is a Discord message, covered by Discord's privacy policy. The service runs on Cloudflare Workers, which like any host sees the IP addresses of connections."],
   ["Unlinking", "Unlink in rigcord's settings deletes the pass from your computer. There is nothing to delete here. Remove rigcord under Authorized Apps in Discord to take the commands off your account."],
   ["Source and contact", "Everything is open source: https://github.com/nyannoying1337/rigcord. Questions go to its issue tracker."],
@@ -220,6 +227,81 @@ function privacy() {
     `<title>rigcord /specs: privacy</title><body style="font:16px/1.5 system-ui;background:#15161a;color:#e6e6ea;margin:0">` +
     `<main style="max-width:38rem;margin:0 auto;padding:3rem 1.5rem"><h1 style="font-size:1.4rem;margin:0">Privacy of rigcord's /specs</h1>${body}</main>`,
     { headers: { "content-type": "text/html; charset=utf-8" } });
+}
+
+/* ---------- comparing two computers ---------- */
+
+const running = async (env, id) => (await (await computersOf(env, id).fetch("https://live/names")).json()).names.length > 0;
+
+// Step one: whoever ran the command gets a message asking the other person,
+// with two buttons only that person can use. Nothing about either computer
+// has been read yet.
+async function compare(interaction, asker, env, say) {
+  const other = String(interaction.data.options?.find(o => o.name === "with")?.value ?? "");
+  if (!/^\d{15,22}$/.test(other)) return say("Pick who to compare with.");
+  if (other === asker) return say("Pick someone other than yourself.");
+  if (interaction.data.resolved?.users?.[other]?.bot) return say("Apps do not have a computer to compare.");
+  if (!await running(env, asker)) {
+    return say("rigcord is not running on any computer linked to your account. Start it, or link it first: " +
+      "open rigcord's settings page and choose **Link Discord**.");
+  }
+  if (!await running(env, other)) return say(`<@${other}> does not have rigcord running and linked right now.`);
+  return json({ type: 4, data: {
+    content: `<@${asker}> would like to compare computers with <@${other}>. Only <@${other}> can answer.`,
+    allowed_mentions: { users: [other] },
+    components: [{ type: 1, components: [
+      { type: 2, style: 3, label: "Compare", custom_id: `cmp:yes:${asker}:${other}` },
+      { type: 2, style: 2, label: "Decline", custom_id: `cmp:no:${asker}:${other}` },
+    ] }],
+  } });
+}
+
+// Step two: a button was pressed. Only the person who was asked counts, and
+// only their yes makes either rigcord hand over its card.
+async function answered(interaction, clicker, env, ctx, say) {
+  const match = /^cmp:(yes|no):(\d{15,22}):(\d{15,22})$/.exec(interaction.data?.custom_id ?? "");
+  if (!match) return say("That button is not one of mine.");
+  const [, answer, asker, other] = match;
+  if (clicker !== other) return say(`Only <@${other}> can answer this.`);
+  const update = content => json({ type: 7, data: { content, components: [], allowed_mentions: { parse: [] } } });
+  if (answer === "no") return update(`<@${other}> declined to compare computers with <@${asker}>.`);
+  ctx.waitUntil(post(interaction, asker, other, env).catch(error => console.error(error)));
+  return update(`Comparing the computers of <@${asker}> and <@${other}>…`);
+}
+
+// Both cards are held here, in memory, only for as long as it takes to put
+// them into one message.
+async function post(interaction, asker, other, env) {
+  const ask = async id => (await computersOf(env, id).fetch("https://live/collect")).json();
+  const [mine, theirs] = await Promise.all([ask(asker), ask(other)]);
+  console.log(`comparison: ${[mine, theirs].filter(got => got.card).length} of 2 cards arrived`);
+  const missing = [[asker, mine], [other, theirs]].filter(([, got]) => !got.card).map(([id, got]) => got.offline
+    ? `<@${id}> no longer has rigcord running.`
+    : `The rigcord of <@${id}> did not answer. Comparing needs rigcord 0.4.0 or newer with **Allow comparisons** on.`);
+  const body = missing.length
+    ? { content: missing.join("\n"), components: [], allowed_mentions: { parse: [] } }
+    : { content: "", components: [], allowed_mentions: { parse: [] }, embeds: [sideBySide(asker, mine.card, other, theirs.card)] };
+  const sent = await fetch(`${DISCORD}/webhooks/${interaction.application_id}/${interaction.token}/messages/@original`, {
+    method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify(body),
+  });
+  if (!sent.ok) console.error("Discord did not take the comparison:", sent.status);
+}
+
+/** One card from two: each row holds both computers' values. */
+export function sideBySide(first, a, second, b) {
+  const rows = card => new Map((Array.isArray(card.fields) ? card.fields : []).slice(0, 16)
+    .map(field => [clean(field?.name, 40), clean(field?.value, 480, true)]).filter(([name, value]) => name && value));
+  const left = rows(a), right = rows(b);
+  const line = (id, value) => value === undefined ? `<@${id}>: not shown`
+    : value.includes("\n") ? `<@${id}>:\n${value}` : `<@${id}>: ${value}`;
+  const fields = [...new Set([...left.keys(), ...right.keys()])].slice(0, 20).map(name => ({
+    name, value: `${line(first, left.get(name))}\n${line(second, right.get(name))}`.slice(0, 1024),
+  }));
+  return {
+    title: `${clean(a.title, 32) || "Computer"} and ${clean(b.title, 32) || "Computer"}`,
+    description: `<@${first}> and <@${second}>`,
+    color: 0x7b86f5, fields, footer: { text: "rigcord" },
+  };
 }
 
 /* ---------- home page ---------- */

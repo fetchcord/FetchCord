@@ -303,6 +303,18 @@ pub fn listen(config_path: PathBuf, database: Database, snapshot: impl Fn(&Confi
                     match socket.read() {
                         Ok(Message::Text(text)) => {
                             let message: Value = serde_json::from_str(text.as_str()).unwrap_or_default();
+                            // A comparison: both people agreed in Discord, and the
+                            // service puts the two cards into one message.
+                            if let Some(id) = message["want"]["id"].as_str().filter(|id| id.len() <= 64) {
+                                let config = Config::load(Some(config_path.clone())).unwrap_or_default();
+                                if config.specs_compare {
+                                    let card = card(&config, &snapshot(&config), &database);
+                                    let answer = json!({ "card": { "id": id, "title": card["title"], "fields": card["fields"] } });
+                                    if socket.send(Message::text(answer.to_string())).is_err() {
+                                        break;
+                                    }
+                                }
+                            }
                             let ask = &message["ask"];
                             if let (Some(application), Some(token)) = (ask["application"].as_str(), ask["token"].as_str()) {
                                 let config = Config::load(Some(config_path.clone())).unwrap_or_default();

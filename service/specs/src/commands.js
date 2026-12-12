@@ -7,6 +7,8 @@ const computer = { type: 3, name: "computer", autocomplete: true,
 export const COMMANDS = [
   { name: "specs", description: "Post the hardware of your computer, read live by rigcord", ...everywhere, options: [computer] },
   { name: "specs-private", description: "Show the hardware of your computer only to you", ...everywhere, options: [computer] },
+  { name: "specs-compare", description: "Put your computer next to someone else's, if they agree", ...everywhere,
+    options: [{ type: 6, name: "with", description: "Who to compare with (they need rigcord running too)", required: true }] },
 ];
 
 /** Tell Discord about the commands, replacing whatever was registered. */

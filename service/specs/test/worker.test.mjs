@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import worker, { pass, holder } from "../src/worker.js";
-import { answer, pick } from "../src/live.js";
+import worker, { pass, holder, sideBySide } from "../src/worker.js";
+import { answer, pick, collect, deliver } from "../src/live.js";
 import { COMMANDS } from "../src/commands.js";
 import { database } from "./d1.mjs";
 
@@ -12,15 +12,21 @@ const NICK = { id: "424242424242424242", username: "nick" };
 // Stands in for the per-account relays: the same `answer` logic the real
 // one uses, over computers that just record what they are sent.
 function relays() {
-  const accounts = new Map();
+  const accounts = new Map(), pending = new Map();
   return {
-    connect(id, name, main = false) {
-      const computer = { name, main, since: accounts.get(id)?.length ?? 0, sent: [], send(text) { this.sent.push(JSON.parse(text)); } };
+    // `card` makes the computer answer a comparison request, as rigcord does.
+    connect(id, name, main = false, card = null) {
+      const computer = { name, main, since: accounts.get(id)?.length ?? 0, sent: [], send(text) {
+        const message = JSON.parse(text); this.sent.push(message);
+        if (message.want && card) deliver(pending, JSON.stringify({ card: { id: message.want.id, ...card } }));
+      } };
       accounts.set(id, [...(accounts.get(id) ?? []), computer]);
       return computer;
     },
     idFromName: id => id,
-    get: id => ({ fetch: async (url, init) => Response.json(answer(accounts.get(id) ?? [], new URL(url).pathname, init?.body ? JSON.parse(init.body) : {})) }),
+    get: id => ({ fetch: async (url, init) => new URL(url).pathname === "/collect"
+      ? Response.json(await collect(accounts.get(id) ?? [], pending, 50))
+      : Response.json(answer(accounts.get(id) ?? [], new URL(url).pathname, init?.body ? JSON.parse(init.body) : {})) }),
   };
 }
 
@@ -31,16 +37,18 @@ async function setup() {
     DISCORD_CLIENT_ID: "123456789012345678", DISCORD_CLIENT_SECRET: "shh",
     DISCORD_PUBLIC_KEY: hex(await crypto.subtle.exportKey("raw", keys.publicKey)),
   };
-  const get = (path, headers = {}) => worker.fetch(new Request(ORIGIN + path, { headers, redirect: "manual" }), env);
+  const background = [], ctx = { waitUntil: promise => background.push(promise) };
+  const get = (path, headers = {}) => worker.fetch(new Request(ORIGIN + path, { headers, redirect: "manual" }), env, ctx);
   const interact = async (payload, key = keys.privateKey) => {
     const body = JSON.stringify(payload), timestamp = "1700000000";
     const signature = hex(await crypto.subtle.sign("Ed25519", key, new TextEncoder().encode(timestamp + body)));
     return worker.fetch(new Request(ORIGIN + "/interactions", { method: "POST", body,
-      headers: { "x-signature-ed25519": signature, "x-signature-timestamp": timestamp } }), env);
+      headers: { "x-signature-ed25519": signature, "x-signature-timestamp": timestamp } }), env, ctx);
   };
+  const press = (user, custom_id) => interact({ type: 3, user, application_id: "123456789012345678", token: "button-token", data: { custom_id } });
   const command = (user, name, options = {}, type = 2) => interact({ type, user, application_id: "123456789012345678", token: "reply-token",
     data: { name, options: Object.entries(options).map(([name, value]) => ({ name, value })) } });
-  return { env, get, interact, command, keys };
+  return { env, get, interact, command, press, background, keys };
 }
 
 test("/specs is passed to the default computer, which gets the reply token", async () => {
@@ -77,6 +85,77 @@ test("the computer option fills itself in from what is running", async () => {
   assert.deepEqual(all, { type: 8, data: { choices: [{ name: "Desktop", value: "Desktop" }, { name: "Laptop", value: "Laptop" }] } });
   const some = await (await command(NICK, "specs", { computer: "lap" }, 4)).json();
   assert.deepEqual(some.data.choices.map(c => c.name), ["Laptop"]);
+});
+
+const NOVA = { id: "515151515151515151", username: "nova" };
+const CARD = { title: "Desktop", fields: [{ name: "Processor", value: "i5-13600K" }, { name: "Drives", value: "`/`  1 / 2\n`/mnt/games`  2 / 4" }] };
+
+test("comparing asks the other person first, and only their yes posts both computers", async () => {
+  const { env, command, press, background } = await setup();
+  const mine = env.LIVE.connect(NICK.id, "Desktop", true, CARD);
+  const theirs = env.LIVE.connect(NOVA.id, "Laptop", false, { title: "Laptop", fields: [{ name: "Processor", value: "Ryzen 7" }, { name: "Battery", value: "80%" }] });
+
+  const asked = await (await command(NICK, "specs-compare", { with: NOVA.id })).json();
+  assert.equal(asked.type, 4);
+  assert.deepEqual(asked.data.allowed_mentions, { users: [NOVA.id] });
+  const [yes, no] = asked.data.components[0].components.map(button => button.custom_id);
+  // Asking read nothing from either computer.
+  assert.deepEqual([mine.sent, theirs.sent], [[], []]);
+
+  // The asker, or anyone else, cannot answer for the person asked.
+  const refused = await (await press(NICK, yes)).json();
+  assert.equal(refused.data.flags, 64);
+  assert.match(refused.data.content, /Only <@515151515151515151> can answer/);
+  assert.deepEqual([mine.sent, theirs.sent], [[], []]);
+
+  // A no ends it without reading anything.
+  const declined = await (await press(NOVA, no)).json();
+  assert.equal(declined.type, 7);
+  assert.match(declined.data.content, /declined/);
+  assert.deepEqual(declined.data.components, []);
+  assert.deepEqual([mine.sent, theirs.sent], [[], []]);
+
+  // A yes collects both cards and puts them into the message that asked.
+  let patched;
+  globalThis.fetch = async (url, init) => { patched = { url: String(url), body: JSON.parse(init.body) }; return Response.json({}); };
+  const accepted = await (await press(NOVA, yes)).json();
+  assert.equal(accepted.type, 7);
+  await Promise.all(background);
+  assert.match(patched.url, /\/webhooks\/123456789012345678\/button-token\/messages\/@original$/);
+  const embed = patched.body.embeds[0];
+  assert.equal(embed.title, "Desktop and Laptop");
+  assert.deepEqual(embed.fields, [
+    { name: "Processor", value: "<@424242424242424242>: i5-13600K\n<@515151515151515151>: Ryzen 7" },
+    { name: "Drives", value: "<@424242424242424242>:\n`/`  1 / 2\n`/mnt/games`  2 / 4\n<@515151515151515151>: not shown" },
+    { name: "Battery", value: "<@424242424242424242>: not shown\n<@515151515151515151>: 80%" },
+  ]);
+  assert.deepEqual(patched.body.allowed_mentions, { parse: [] });
+});
+
+test("comparing says plainly when it cannot happen", async () => {
+  const { env, command, press, background } = await setup();
+  const content = async (...args) => (await (await command(...args)).json()).data.content;
+  assert.match(await content(NICK, "specs-compare", { with: NICK.id }), /other than yourself/);
+  assert.match(await content(NICK, "specs-compare", { with: NOVA.id }), /not running on any computer linked to your account/);
+  env.LIVE.connect(NICK.id, "Desktop", true, CARD);
+  assert.match(await content(NICK, "specs-compare", { with: NOVA.id }), /<@515151515151515151> does not have rigcord running/);
+
+  // An older rigcord that does not answer the request is named, not hidden.
+  env.LIVE.connect(NOVA.id, "Laptop");
+  let patched;
+  globalThis.fetch = async (url, init) => { patched = JSON.parse(init.body); return Response.json({}); };
+  await press(NOVA, `cmp:yes:${NICK.id}:${NOVA.id}`);
+  await Promise.all(background);
+  assert.match(patched.content, /rigcord of <@515151515151515151> did not answer/);
+  assert.equal(patched.embeds, undefined);
+  assert.match((await (await press(NOVA, "cmp:yes:1:2")).json()).data.content, /not one of mine/);
+});
+
+test("a comparison card survives odd input from a computer", () => {
+  const embed = sideBySide("1", { title: 7, fields: "no" }, "2", { fields: [{ name: "x".repeat(99), value: "y".repeat(2000) }, { name: "", value: "z" }, null] });
+  assert.equal(embed.title, "Computer and Computer");
+  assert.equal(embed.fields.length, 1);
+  assert.ok(embed.fields[0].name.length <= 40 && embed.fields[0].value.length <= 1024);
 });
 
 test("which computer answers", () => {
@@ -168,10 +247,10 @@ test("the home page registers the commands once", async () => {
     puts += 1;
     return Response.json(JSON.parse(init.body));
   };
-  assert.match(await (await get("/")).text(), /Registered just now: \/specs, \/specs-private/);
+  assert.match(await (await get("/")).text(), /Registered just now: \/specs, \/specs-private, \/specs-compare/);
   assert.match(await (await get("/")).text(), /commands are registered/);
   assert.equal(puts, 1);
-  assert.ok(COMMANDS.every(c => c.options[0].autocomplete));
+  assert.ok(COMMANDS.filter(c => c.name !== "specs-compare").every(c => c.options[0].autocomplete));
   const privacy = await get("/privacy");
   assert.equal(privacy.status, 200);
   assert.match(await privacy.text(), /Nothing about any person or computer/);
