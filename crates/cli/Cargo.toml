@@ -1,6 +1,7 @@
 [package]
 name = "rigcord"
 version = "0.2.0"
+default-run = "rigcord"
 edition.workspace = true
 license.workspace = true
 description = "Show your system information as Discord Rich Presence"
