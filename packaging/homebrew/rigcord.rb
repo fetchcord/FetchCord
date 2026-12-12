@@ -1,12 +1,12 @@
 cask "rigcord" do
-  version "0.3.1"
+  version "0.3.2"
 
   on_arm do
-    sha256 "07f7f2e236f78d96deec298c70e4391f79673dc203358216f4b6d83b9879293e"
+    sha256 "e30f7ff24d0940397a078615fd28ab4a10563239c3600f4aa67b25e21029944c"
     url "https://github.com/nyannoying1337/rigcord/releases/download/v#{version}/rigcord-v#{version}-aarch64-apple-darwin.dmg"
   end
   on_intel do
-    sha256 "e2b8d2e48235e8bef83e48473716810bf494297444451cf03ce4de08a491287a"
+    sha256 "24ce8904ca66a18691f2df8ff7ab84ac5234b5cf216fd4bb0555d1423c041a5d"
     url "https://github.com/nyannoying1337/rigcord/releases/download/v#{version}/rigcord-v#{version}-x86_64-apple-darwin.dmg"
   end
 

@@ -9,7 +9,7 @@ After a release is published, regenerate the three sets of files with its
 version and checksums:
 
 ```bash
-tools/make-packages.py 0.3.1
+tools/make-packages.py 0.3.2
 ```
 
 Nothing is published by that. Each set then goes to its own place:
