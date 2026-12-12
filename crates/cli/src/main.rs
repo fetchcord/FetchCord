@@ -1,3 +1,4 @@
+mod autostart;
 mod config;
 mod presence;
 mod ui;
@@ -26,6 +27,9 @@ usage:
   rigcord report       show what was detected and which icons matched
   rigcord ui           open the settings page in your browser
   rigcord init         write a default config file
+  rigcord autostart enable     start rigcord whenever you log in
+  rigcord autostart disable    stop doing that
+  rigcord autostart status     say whether it is enabled
 
 options:
   --config FILE    use this config file
@@ -33,6 +37,7 @@ options:
                    instead of the built-in one
   --no-open        with `ui`: print the address instead of opening a browser
   --port N         with `ui`: listen on this port instead of a free one
+  --background     on Windows: run without a console window
   --version
 ";
 
@@ -51,6 +56,7 @@ fn run(mut args: Vec<String>) -> Result<(), String> {
     let db_path = take_option(&mut args, "--db")?.map(PathBuf::from);
     let dry_run = take_flag(&mut args, "--dry-run");
     let no_open = take_flag(&mut args, "--no-open");
+    let background = take_flag(&mut args, "--background");
     let port = match take_option(&mut args, "--port")? {
         Some(port) => port.parse::<u16>().map_err(|_| format!("--port: `{port}` is not a port number"))?,
         None => 0,
@@ -62,6 +68,18 @@ fn run(mut args: Vec<String>) -> Result<(), String> {
             Ok(())
         }
         ["init"] => init(config_path),
+        ["autostart", "enable"] => {
+            // Refuse to install a login item that would fail on every login.
+            Config::load(config_path.clone())?;
+            let launch = autostart::Launch::current(config_path.as_deref())?;
+            println!("{}", autostart::enable(&launch)?);
+            if let Some(warning) = launch.warning() {
+                eprintln!("{warning}");
+            }
+            Ok(())
+        }
+        ["autostart", "disable"] => autostart::disable().map(|said| println!("{said}")),
+        ["autostart", "status"] => autostart::status().map(|said| println!("{said}")),
         ["ui"] => {
             let path = config_path
                 .or_else(config::default_path)
@@ -81,6 +99,9 @@ fn run(mut args: Vec<String>) -> Result<(), String> {
                 print_plan(&config, &database);
                 Ok(())
             } else {
+                if background {
+                    hide_console();
+                }
                 run_presence(config, config_path, &database)
             }
         }
@@ -271,6 +292,21 @@ fn run_presence(
         }
     }
 }
+
+/// Let go of the console window, for a copy started at sign-in on Windows.
+/// Anything printed afterwards goes nowhere.
+#[cfg(windows)]
+fn hide_console() {
+    extern "system" {
+        fn FreeConsole() -> i32;
+    }
+    // SAFETY: takes no arguments and only detaches this process from its console.
+    unsafe {
+        FreeConsole();
+    }
+}
+#[cfg(not(windows))]
+fn hide_console() {}
 
 /// Remove `flag VALUE` from the arguments and return the value.
 fn take_option(args: &mut Vec<String>, flag: &str) -> Result<Option<String>, String> {

@@ -19,6 +19,17 @@ cargo run -p rigcord -- --dry-run  # print what would be sent, then exit
 
 [fastfetch](https://github.com/fastfetch-cli/fastfetch) is used for detection when it is installed. Without it, a built-in fallback covers the basics.
 
+## Starting at login
+
+Install the binary somewhere permanent first, then turn autostart on:
+
+```bash
+cargo install --path crates/cli
+rigcord autostart enable
+```
+
+`rigcord autostart status` says whether it is on, and `rigcord autostart disable` turns it off. Nothing needs administrator rights: Linux gets a systemd user service (or an autostart entry where there is no systemd user session), macOS a launch agent, and Windows a value in your user's `Run` registry key. If Discord is not open yet, rigcord waits for it.
+
 ## Setting it up as your own
 
 Logos are sent to Discord as image addresses, so they need two things:
