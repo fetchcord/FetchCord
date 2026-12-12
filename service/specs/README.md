@@ -42,7 +42,7 @@ Commands from Discord are accepted only with Discord's signature (Ed25519).
 Needs Node 22 or newer; nothing to install.
 
 ```bash
-node --test test/
+node --test "test/*.test.mjs"
 ```
 
 To run the real thing locally, with its relay and WebSockets:

@@ -66,6 +66,6 @@ jobs:
         with:
           node-version: 24
       - name: /specs service tests
-        run: node --test service/specs/test/
+        run: node --test "service/specs/test/*.test.mjs"
       # Every entry parses, every pattern compiles, every icon exists.
       - run: cargo run --locked -p db --bin dbc -- check
