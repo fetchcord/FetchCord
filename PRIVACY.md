@@ -1,0 +1,76 @@
+# Privacy
+
+rigcord has no accounts, no analytics and no telemetry. This page says
+exactly what leaves your computer, and when.
+
+## Rich Presence
+
+rigcord reads your hardware and system details on your computer and hands
+the cards you set up to the Discord client running on the same machine.
+Discord then shows them on your profile, to whoever can see your activity.
+What appears is what you put on the cards; the settings page previews it.
+
+Your hostname and user name are not on any default card.
+
+## Downloads rigcord makes
+
+- **The database**, once at start and once a day: one file, `index.json`,
+  from the project's GitHub Pages site. The request carries rigcord's version number
+  and nothing about you or your hardware. Turn it off with `update_database = false`.
+- **Logos** are not downloaded by rigcord. Discord fetches them by address
+  when it shows a card.
+
+Like any web request, these reveal your IP address to the host (GitHub).
+
+## /specs
+
+Off until you choose **Link Discord** in the settings page.
+
+**Linking.** You sign in to Discord in your browser and approve two things:
+letting the service see who you are, and adding the commands to your
+account. The service uses that once, to learn your Discord account ID, then
+discards Discord's access token. It hands your rigcord a pass (your account
+ID with the service's signature), which is stored only on your computer, in
+`specs-pass` next to the config file.
+
+**While linked and running.** rigcord keeps one connection open to the
+service and shows the pass. The service holds that connection in memory,
+together with the name of the computer (by default "Desktop" or "Laptop",
+never the hostname) and whether it is your default. When rigcord stops, that
+is gone.
+
+**When you type /specs.** Discord tells the service which account ran the
+command. The service passes a one-time reply address to your rigcord, which
+reads the hardware at that moment and posts the card to Discord directly.
+The hardware details do not pass through the service.
+
+**What the service stores:** nothing about any person or computer. Its
+database has one row, recording which commands are registered with Discord.
+There is no list of linked accounts and no log of commands kept by the
+project. The service runs on Cloudflare Workers, which, like any host, sees
+the IP addresses of connections to it.
+
+**What Discord has:** the card, once posted, is a Discord message like any
+other and is covered by Discord's own privacy policy. `/specs-private`
+shows it only to you.
+
+**Unlinking** deletes the pass from your computer. There is nothing to
+delete anywhere else. To also remove the commands from your account, remove
+rigcord under *Authorized Apps* in Discord's settings.
+
+## Files on your computer
+
+All next to the config file (on Linux, `~/.config/rigcord/`):
+
+| File | What it is |
+| --- | --- |
+| `config.toml` | Your settings |
+| `specs-pass` | The /specs pass, only if you linked |
+| `running-port` | Where the running copy's settings page is, while it runs |
+
+The settings page is served only to your own computer and needs a per-run
+token, so other programs and websites cannot read or change it.
+
+## Questions
+
+Open an issue at <https://github.com/nyannoying1337/rigcord/issues>.

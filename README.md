@@ -2,13 +2,22 @@
 
 Show your system information as Discord Rich Presence: distro, CPU, GPU, memory, mainboard, terminal and more, rotating as a set of cards with matching logos.
 
+![The settings page: the cards in rotation on the left, a live preview of the Discord profile on the right](docs/settings.png)
+
 A from-scratch rewrite in Rust of the idea behind the original [FetchCord](https://github.com/fetchcord/FetchCord). It is a single binary for Linux, Windows and macOS, and adding a new distro or piece of hardware is one small file and one image.
 
-Only Linux has been run so far. Windows and macOS are written but untested.
+- **Rich Presence** that rotates through cards you arrange in a settings page, with a live preview.
+- **`/specs` in Discord** posts the whole computer on request: every drive, GPU and display.
+- **Runs in the background** with a tray icon, and can start at login.
+- **Private by design**: no accounts, no telemetry, nothing stored on a server. See [PRIVACY.md](PRIVACY.md).
+
+Linux is where it is developed and used daily. Windows and macOS builds pass the automated tests on every change, but the tray, the background app and `/specs` have not been tried by hand there yet.
 
 ## Installing
 
-With a [Rust toolchain](https://rustup.rs) installed, on Linux, macOS or Windows:
+Download the app for your system from the [releases page](https://github.com/nyannoying1337/rigcord/releases/latest); the table under [Running it as a background app](#running-it-as-a-background-app) says which file.
+
+Or, with a [Rust toolchain](https://rustup.rs) installed, on Linux, macOS or Windows:
 
 ```bash
 cargo install --git https://github.com/nyannoying1337/rigcord rigcord
@@ -33,22 +42,54 @@ cargo run -p rigcord -- --dry-run  # print what would be sent, then exit
 
 The downloads on the releases page start rigcord as a background app: no
 terminal, no window. Opening it runs the presence and shows the settings page
-in your browser; opening it again brings that page back. The page has a
-**Start at login** switch and a **Quit rigcord** button (both under *Discord
-connection*).
+in your browser; opening it again brings that page back. It sits in the
+system tray (the menu bar on macOS): click the icon for the settings page,
+right-click it for **Open settings** and **Quit rigcord**. The page itself has
+a **Start at login** switch and a Quit button (under *Discord connection*),
+for desktops without a tray.
 
 | System  | Download                 | Notes |
 | ------- | ------------------------ | ----- |
 | macOS   | `rigcord-…-darwin.dmg`   | Drag rigcord to Applications. It is not signed with an Apple developer certificate, so the first time, right-click it and choose **Open**. It has no Dock icon. |
-| Windows | `rigcord-…-msvc.zip`     | Double-click `rigcord-app.exe`. `rigcord.exe` is the same program for use in a terminal. |
+| Windows | `rigcord-…-msvc.zip`     | Double-click either program: no console window stays open. In a terminal, `rigcord.exe` is the command-line tool. |
 | Linux   | `rigcord-…-x86_64.AppImage` | Make it executable and open it. |
 
 From a terminal the same thing is `rigcord app` (add `--background` to skip
 opening the page). Plain `rigcord` still runs in the foreground until Ctrl+C.
 
+Storage is every built-in drive added up; removable and read-only drives
+and small system partitions are left out unless ticked.
+
+A machine with several GPUs or displays lists each one under *Detected
+values* in the settings page. Tick the ones to show; with none ticked rigcord
+shows every real one and leaves out virtual ones (streaming, remote desktop
+and VR displays). In the config file this is `[pick]`, for example
+`gpu = ["NVIDIA GeForce RTX 4080"]` or `disk = ["C:\\", "D:\\"]`.
+
 Without fastfetch installed, rigcord asks the system itself: on macOS and
 Windows it finds the model, GPU, displays and battery as well as the basics.
 With fastfetch it also knows the terminal, package count and more.
+
+## Answering /specs
+
+Rich Presence has room for two lines. With `/specs`, typing the command in
+Discord posts the whole computer: every drive, GPU and display, read at that
+moment. `/specs-private` shows it only to you.
+
+![A /specs card in Discord listing system, processor, graphics, memory, each drive and each display](docs/specs-card.png)
+
+It is off until you press **Link Discord** in the settings page (under
+*Discord connection*) and sign in. From then on, while rigcord runs, it
+answers the command itself. Nothing is stored on any server: no hardware
+details and no account. The card is named after the kind of computer
+("Desktop"), not its hostname, and you can rename it. **Unlink** forgets the
+link on that computer.
+
+With rigcord on several computers, the command's `computer` option lists the
+ones running, and **Default computer** decides which answers a plain `/specs`.
+
+The relay service is in [service/specs](service/specs), and
+[PRIVACY.md](PRIVACY.md) says exactly what it sees.
 
 ## Starting at login
 
@@ -103,6 +144,8 @@ Pushing a tag such as `v0.1.0` builds binaries for Linux, macOS (Apple silicon a
 | `crates/probe` | System detection: fastfetch plus a native fallback |
 | `crates/db` | Database format, validator, matcher and the `dbc` tool |
 | `crates/rpc` | Discord local IPC client |
+| `service/specs` | The relay behind `/specs`, a Cloudflare Worker |
+| `packaging/` | Icons and the files that make the DMG and AppImage |
 | `db/` | The database: one TOML file per entry, and the icons |
 | `tools/` | Scripts that draw the generic icons and fetch brand logos |
 | `.github/workflows/` | CI, release builds, and publishing the database |
