@@ -79,7 +79,9 @@ moment. `/specs-private` shows it only to you.
 ![A /specs card in Discord listing system, processor, graphics, memory, each drive and each display](docs/specs-card.png)
 
 It is off until you press **Link Discord** in the settings page (under
-*Discord connection*) and sign in. From then on, while rigcord runs, it
+*Discord connection*) and approve the request that appears in your Discord
+app. (If Discord is not open, the sign-in opens in your browser instead.)
+From then on, while rigcord runs, it
 answers the command itself. Nothing is stored on any server: no hardware
 details and no account. The card is named after the kind of computer
 ("Desktop"), not its hostname, and you can rename it. **Unlink** forgets the

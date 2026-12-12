@@ -51,16 +51,63 @@ fn agent() -> ureq::Agent {
     ureq::AgentBuilder::new().timeout(Duration::from_secs(10)).redirects(0).build()
 }
 
-/// The Discord sign-in address that ends with the service sending a pass
-/// back to this computer's settings page on `port`. `word` is a one-time
-/// secret the settings page checks when the pass arrives.
-pub fn sign_in_url(base: &str, port: u16, word: &str) -> Result<String, String> {
+/// The application the service belongs to.
+fn application(base: &str) -> Result<String, String> {
     let about = agent().get(&format!("{base}v1/about")).call().map_err(|e| format!("could not reach the service: {e}"))?;
     let about: Value = serde_json::from_str(&about.into_string().unwrap_or_default()).unwrap_or_default();
     let client = about["client_id"].as_str().unwrap_or_default();
     if client.is_empty() || !client.bytes().all(|b| b.is_ascii_digit()) {
         return Err("the service gave an answer that makes no sense".to_owned());
     }
+    Ok(client.to_owned())
+}
+
+/// How asking inside the Discord app went wrong.
+pub enum InApp {
+    /// Discord is not running, or would not show the popup: use the browser.
+    Unavailable,
+    /// The user said no, or the service refused: say so and stop.
+    Failed(String),
+}
+
+/// Link by asking in a popup inside the Discord app, which the user is
+/// already signed in to. `ready` is called once the popup is up. Returns
+/// the pass.
+pub fn link_in_app(base: &str, ready: impl FnOnce()) -> Result<String, InApp> {
+    let client = application(base).map_err(InApp::Failed)?;
+    let (mut discord, _) = rpc::Client::connect(&client).map_err(|_| InApp::Unavailable)?;
+    ready();
+    // The same two things the browser sign-in asks for.
+    let code = match discord.authorize(&client, &["identify", "applications.commands"], Duration::from_secs(300)) {
+        Ok(code) => code,
+        Err(rpc::Error::Discord { message, .. }) if message.contains("access_denied") => {
+            return Err(InApp::Failed("You declined the request in Discord.".to_owned()));
+        }
+        Err(rpc::Error::Io(e)) if matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) => {
+            return Err(InApp::Failed("The request in Discord was not answered in time.".to_owned()));
+        }
+        Err(_) => return Err(InApp::Unavailable),
+    };
+    let sent = agent()
+        .post(&format!("{base}v1/link"))
+        .set("Content-Type", "application/json")
+        .send_string(&json!({ "code": code }).to_string());
+    let answer: Value = match sent {
+        Ok(response) => serde_json::from_str(&response.into_string().unwrap_or_default()).unwrap_or_default(),
+        Err(ureq::Error::Status(code, _)) => return Err(InApp::Failed(format!("The service did not accept Discord's approval (status {code})."))),
+        Err(_) => return Err(InApp::Failed("Could not reach the service.".to_owned())),
+    };
+    match answer["pass"].as_str() {
+        Some(pass) if is_pass(pass) => Ok(pass.to_owned()),
+        _ => Err(InApp::Failed("The service gave an answer that makes no sense.".to_owned())),
+    }
+}
+
+/// The Discord sign-in address that ends with the service sending a pass
+/// back to this computer's settings page on `port`. `word` is a one-time
+/// secret the settings page checks when the pass arrives.
+pub fn sign_in_url(base: &str, port: u16, word: &str) -> Result<String, String> {
+    let client = application(base)?;
     let redirect = percent(&format!("{base}callback"));
     Ok(format!(
         // One approval does both jobs: it says who the user is, and it adds

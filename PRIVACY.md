@@ -26,7 +26,8 @@ Like any web request, these reveal your IP address to the host (GitHub).
 
 Off until you choose **Link Discord** in the settings page.
 
-**Linking.** You sign in to Discord in your browser and approve two things:
+**Linking.** A request appears in your Discord app (or, if Discord is not
+open, in your browser after signing in there). You approve two things:
 letting the service see who you are, and adding the commands to your
 account. The service uses that once, to learn your Discord account ID, then
 discards Discord's access token. It hands your rigcord a pass (your account

@@ -24,7 +24,9 @@ rigcord answers, or else the one that connected last.
 
 ## How it knows whose rigcord is whose
 
-Linking signs the user in to Discord once. The service then hands rigcord a
+Linking asks the user for approval once, in a popup inside their Discord
+app or, failing that, through Discord's sign-in in the browser. The service
+then hands rigcord a
 *pass*: the Discord account ID with the service's signature (HMAC-SHA256,
 keyed with the client secret). The pass goes from Discord's sign-in straight
 to rigcord's settings page on that computer and is kept there, in

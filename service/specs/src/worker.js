@@ -7,6 +7,7 @@
 //
 //   Discord   POST /interactions   signed with the application's key
 //   browser   GET  /callback       the end of Discord's sign-in
+//   rigcord   POST /v1/link        an approval given inside the Discord app
 //   rigcord   GET  /v1/live        the open connection (a WebSocket)
 
 import { COMMANDS, register } from "./commands.js";
@@ -34,6 +35,7 @@ async function route(request, env) {
   switch (`${method} ${url.pathname}`) {
     case "POST /interactions": return interactions(request, env);
     case "GET /callback": return callback(url, env);
+    case "POST /v1/link": return link(request, env);
     case "GET /v1/about": return json({ client_id: env.DISCORD_CLIENT_ID });
     case "GET /v1/live": return live(request, url, env);
     case "GET /privacy": return privacy();
@@ -101,21 +103,42 @@ async function callback(url, env) {
     return page("Not linked", "The service has no Discord client secret yet, so it cannot check sign-ins. " +
       "Whoever runs it needs to set DISCORD_CLIENT_SECRET.", 503);
   }
+  const id = await account(env, code, `${url.origin}/callback`);
+  if (!id) return page("Not linked", "Discord refused the sign-in. Start again from rigcord's settings page.", 400);
+  // Discord's access token and the answer are dropped here; only the pass leaves.
+  const back = new URL(`http://127.0.0.1:${port}/api/share/done`);
+  back.search = new URLSearchParams({ word: state[2], pass: await pass(env, id) });
+  return new Response(null, { status: 302, headers: { location: back.toString(), "cache-control": "no-store" } });
+}
+
+/** Trade Discord's one-time approval code for the account ID it was given
+ * for, or null. Discord's access token is dropped as soon as that is known. */
+async function account(env, code, redirect) {
   const basic = btoa(`${env.DISCORD_CLIENT_ID}:${env.DISCORD_CLIENT_SECRET}`);
+  const form = new URLSearchParams({ grant_type: "authorization_code", code });
+  if (redirect) form.set("redirect_uri", redirect);
   const exchanged = await fetch(`${DISCORD}/oauth2/token`, {
     method: "POST",
     headers: { "content-type": "application/x-www-form-urlencoded", authorization: `Basic ${basic}` },
-    body: new URLSearchParams({ grant_type: "authorization_code", code, redirect_uri: `${url.origin}/callback` }),
+    body: form,
   });
-  if (!exchanged.ok) return page("Not linked", "Discord refused the sign-in. Start again from rigcord's settings page.", 400);
+  if (!exchanged.ok) return null;
   const { access_token: access } = await exchanged.json();
   const who = await fetch(`${DISCORD}/users/@me`, { headers: { authorization: `Bearer ${access}` } });
-  if (!who.ok) return page("Not linked", "Discord did not say who you are. Start again from rigcord's settings page.", 400);
-  const user = await who.json();
-  // Discord's access token and the answer are dropped here; only the pass leaves.
-  const back = new URL(`http://127.0.0.1:${port}/api/share/done`);
-  back.search = new URLSearchParams({ word: state[2], pass: await pass(env, String(user.id)) });
-  return new Response(null, { status: 302, headers: { location: back.toString(), "cache-control": "no-store" } });
+  if (!who.ok) return null;
+  const id = String((await who.json()).id ?? "");
+  return /^\d{15,22}$/.test(id) ? id : null;
+}
+
+// The other way to link: the user approved in a popup inside their Discord
+// app, which gave rigcord a one-time code. No browser is involved.
+async function link(request, env) {
+  if (!env.DISCORD_CLIENT_SECRET) return json({ error: "the service has no Discord client secret yet" }, 503);
+  let code;
+  try { code = (await request.json()).code; } catch { /* handled below */ }
+  if (typeof code !== "string" || !/^[A-Za-z0-9]{10,100}$/.test(code)) return json({ error: "no approval code" }, 400);
+  const id = await account(env, code, null);
+  return id ? json({ pass: await pass(env, id) }) : json({ error: "Discord did not accept the approval" }, 400);
 }
 
 /* ---------- rigcord's open connection ---------- */

@@ -556,7 +556,8 @@ function pageConnection() {
           } }), h("i"))),
       share.available && item("Answer /specs",
         share.state === "linked" ? `Linked. While rigcord runs, typing /specs in Discord posts this computer in full: every drive, GPU and display, read at that moment. Nothing is stored anywhere else; unlinking just forgets the link here.`
-          : share.state === "pending" ? "Finish signing in to Discord in the browser tab that opened."
+          : share.state === "pending" && share.where === "discord" ? "Approve the request that just appeared in your Discord app."
+          : share.state === "pending" ? "Discord is not open, so the sign-in opened in your browser. Finish it in that tab."
           : "Lets you type /specs in Discord to post this computer's hardware in full. Off until you link. rigcord then posts the card itself when you ask; no hardware details or account are stored on any server.",
         h("button", { className: "btn", disabled: share.busy, onclick: () => shareAct(share.state === "off" ? "link" : "unlink") },
           share.state === "linked" ? "Unlink" : share.state === "pending" ? "Cancel" : "Link Discord")),

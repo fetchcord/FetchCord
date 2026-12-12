@@ -100,6 +100,42 @@ impl Client {
         }
     }
 
+    /// Ask the user, in a popup inside their Discord app, to approve this
+    /// application for `scopes`, added to their own account and not to a
+    /// server. Waits up to `wait` for their answer and returns Discord's
+    /// one-time approval code.
+    pub fn authorize(&mut self, client_id: &str, scopes: &[&str], wait: Duration) -> Result<String> {
+        self.nonce += 1;
+        let nonce = self.nonce.to_string();
+        self.send(
+            OP_FRAME,
+            &json!({ "cmd": "AUTHORIZE", "args": { "client_id": client_id, "scopes": scopes, "integration_type": 1 }, "nonce": nonce }),
+        )?;
+        let deadline = std::time::Instant::now() + wait;
+        loop {
+            let reply = match self.recv() {
+                // Nothing arrived yet: the user is still looking at the popup.
+                Err(Error::Io(e))
+                    if matches!(e.kind(), io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut)
+                        && std::time::Instant::now() < deadline =>
+                {
+                    continue
+                }
+                other => other?,
+            };
+            if reply["nonce"] != nonce.as_str() {
+                continue;
+            }
+            if reply["evt"] == "ERROR" {
+                return Err(discord_error(&reply["data"]));
+            }
+            return reply["data"]["code"]
+                .as_str()
+                .map(str::to_owned)
+                .ok_or_else(|| Error::Protocol("no approval code in the answer".into()));
+        }
+    }
+
     fn send(&mut self, op: u32, payload: &Value) -> Result<()> {
         let body = payload.to_string().into_bytes();
         let mut frame = Vec::with_capacity(8 + body.len());

@@ -9,6 +9,7 @@
 use std::cell::{Cell, RefCell};
 use std::io::Read;
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, MutexGuard};
 
 use db::Database;
 use probe::{Field, Probe, Snapshot};
@@ -45,8 +46,54 @@ struct Ui<'a> {
     quit: Cell<bool>,
     /// The port this page is served on, for Discord's sign-in to come back to.
     port: u16,
-    /// The one-time word of a /specs sign-in that is under way.
-    share_word: RefCell<Option<String>>,
+    /// A /specs link that is under way, shared with the thread doing it.
+    link: Arc<Mutex<Link>>,
+}
+
+/// Where linking stands. `attempt` goes up on every Link and Cancel, so a
+/// thread whose attempt was cancelled or replaced does nothing more.
+#[derive(Default)]
+struct Link {
+    attempt: u64,
+    /// Waiting for an answer to the popup inside the Discord app.
+    in_discord: bool,
+    /// The one-time word of a sign-in under way in the browser.
+    word: Option<String>,
+    /// Why the last attempt failed, until the page has been told.
+    error: Option<String>,
+}
+
+fn locked(link: &Mutex<Link>) -> MutexGuard<'_, Link> {
+    link.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+/// Link in the background: ask inside the Discord app, which the user is
+/// already signed in to; where that is not possible, use the browser.
+fn link_in_background(link: Arc<Mutex<Link>>, attempt: u64, base: String, config_path: PathBuf, port: u16) {
+    std::thread::spawn(move || {
+        let current = |link: &Link| link.attempt == attempt;
+        let outcome = share::link_in_app(&base, || {});
+        let mut link = locked(&link);
+        if !current(&link) {
+            return;
+        }
+        link.in_discord = false;
+        match outcome {
+            Ok(pass) => link.error = share::save_pass(&config_path, &pass).err(),
+            Err(share::InApp::Failed(why)) => link.error = Some(why),
+            Err(share::InApp::Unavailable) => {
+                // A fresh word each time, so only the sign-in begun here can finish.
+                let word = new_token();
+                match share::sign_in_url(&base, port, &word) {
+                    Ok(url) => {
+                        open_browser(&url);
+                        link.word = Some(word);
+                    }
+                    Err(why) => link.error = Some(why),
+                }
+            }
+        }
+    });
 }
 
 /// What the background app adds to the settings page: it can be quit from
@@ -104,7 +151,7 @@ pub fn serve(
         app,
         quit: Cell::new(false),
         port,
-        share_word: RefCell::new(None),
+        link: Arc::default(),
     };
 
     let note = ui.app.is_some().then(|| port_file(&ui.config_path));
@@ -291,28 +338,31 @@ impl Ui<'_> {
         let Some(base) = config.specs_base() else {
             return json!({ "available": false });
         };
-        let changed = match change {
+        let mut link = locked(&self.link);
+        let mut error = link.error.take();
+        match change {
             Some(true) => {
-                // A fresh word each time, so only the sign-in begun here can finish.
-                let word = new_token();
-                let url = share::sign_in_url(base, self.port, &word);
-                *self.share_word.borrow_mut() = url.is_ok().then_some(word);
-                url.map(|url| open_browser(&url))
+                link.attempt += 1;
+                *link = Link { attempt: link.attempt, in_discord: true, ..Link::default() };
+                link_in_background(self.link.clone(), link.attempt, base.to_owned(), self.config_path.clone(), self.port);
             }
             Some(false) => {
-                *self.share_word.borrow_mut() = None;
-                share::unlink(&self.config_path)
+                link.attempt += 1;
+                *link = Link { attempt: link.attempt, ..Link::default() };
+                error = share::unlink(&self.config_path).err();
             }
-            None => Ok(()),
+            None => {}
+        }
+        let (state, place) = match (share::linked(&self.config_path), link.in_discord, link.word.is_some()) {
+            (true, _, _) => ("linked", None),
+            (false, true, _) => ("pending", Some("discord")),
+            (false, false, true) => ("pending", Some("browser")),
+            (false, false, false) => ("off", None),
         };
-        let state = match (share::linked(&self.config_path), self.share_word.borrow().is_some()) {
-            (true, _) => "linked",
-            (false, true) => "pending",
-            (false, false) => "off",
-        };
+        drop(link);
         let mut snapshot = self.detected.borrow().clone();
         presence::apply_overrides(&config, &mut snapshot);
-        json!({ "available": true, "state": state, "name": share::name(&config, &snapshot), "error": changed.err() })
+        json!({ "available": true, "state": state, "name": share::name(&config, &snapshot), "where": place, "error": error })
     }
 
     /// The browser coming back from Discord's sign-in with the pass. It
@@ -321,7 +371,7 @@ impl Ui<'_> {
         let value = |name: &str| {
             query.split('&').find_map(|pair| pair.split_once('=').filter(|(key, _)| *key == name).map(|(_, v)| v.to_owned()))
         };
-        let expected = self.share_word.borrow_mut().take();
+        let expected = locked(&self.link).word.take();
         let saved = match (expected, value("word"), value("pass")) {
             (Some(expected), Some(word), Some(pass)) if expected == word => share::save_pass(&self.config_path, &pass),
             _ => Err("This sign-in was not started from this settings page, or was already used.".to_owned()),

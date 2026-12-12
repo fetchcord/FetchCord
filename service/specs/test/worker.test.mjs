@@ -126,6 +126,23 @@ test("signing in sends a pass back to rigcord on that computer, and only there",
   assert.equal((await get(`/callback?code=c&state=47123.${word}`)).status, 400);
 });
 
+test("an approval given inside the Discord app is traded for a pass", async () => {
+  const { env } = await setup();
+  const post = body => worker.fetch(new Request(ORIGIN + "/v1/link", { method: "POST", body }), env);
+  globalThis.fetch = async (url, init) => {
+    if (String(url).endsWith("/oauth2/token")) {
+      assert.equal(init.body.get("redirect_uri"), null);
+      return init.body.get("code") === "goodcode12345" ? Response.json({ access_token: "access" }) : new Response("no", { status: 400 });
+    }
+    return Response.json(NICK);
+  };
+  const linked = await (await post(JSON.stringify({ code: "goodcode12345" }))).json();
+  assert.equal(await holder(env, linked.pass), NICK.id);
+  assert.equal((await post(JSON.stringify({ code: "wrongcode12345" }))).status, 400);
+  assert.equal((await post(JSON.stringify({ code: "../../x" }))).status, 400);
+  assert.equal((await post("not json")).status, 400);
+});
+
 test("only a pass this service signed opens a connection", async () => {
   const { env, get } = await setup();
   const good = await pass(env, NICK.id);
