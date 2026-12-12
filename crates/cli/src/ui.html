@@ -300,7 +300,7 @@ function changed() { say("Unsaved changes", "dirty"); clearTimeout(timer); timer
 
 // What the server expects: the same shape as the config file.
 function payload() {
-  return { client_id: cfg.client_id || null, icon_base_url: cfg.icon_base_url || null, legacy_apps: cfg.legacy_apps,
+  return { client_id: cfg.client_id || null, icon_base_url: cfg.icon_base_url || null, update_database: cfg.update_database, legacy_apps: cfg.legacy_apps,
     fastfetch: cfg.fastfetch, fields: cfg.fields, button: cfg.button,
     cycle: cfg.cycle.map(c => ({ details: c.details || null, state: c.state || null, large: c.large || null,
       small: c.small || null, seconds: Number(c.seconds) || 0 })) };
@@ -493,6 +493,9 @@ function pageConnection() {
     h("div", { className: "list" },
       item("Application ID", "From the Discord developer portal. Its name becomes the title of your activity.", text("client_id", "18 or 19 digits", "numeric")),
       item("Icon address", "Where the database's icons folder is published.", text("icon_base_url", "https://")),
+      item("Database updates", "Fetch new entries from the icon address when rigcord starts and once a day.",
+        h("span", { className: "switch" }, h("input", { type: "checkbox", checked: cfg.update_database, "aria-label": "Update the database automatically",
+          onchange: e => { cfg.update_database = e.target.checked; changed(); } }), h("i"))),
       item("Original artwork", "Where a logo cannot be sent, fall back to the original FetchCord's artwork.",
         h("span", { className: "switch" }, h("input", { type: "checkbox", checked: cfg.legacy_apps, "aria-label": "Use original artwork as a fallback",
           onchange: e => { cfg.legacy_apps = e.target.checked; changed(); } }), h("i"))),
@@ -574,7 +577,7 @@ async function start() {
   $("save-key").textContent = /Mac/.test(navigator.platform) ? "⌘S" : "Ctrl S";
   state = await api("/api/state");
   const c = state.config;
-  cfg = { client_id: c.client_id || "", icon_base_url: c.icon_base_url || "", legacy_apps: c.legacy_apps, fastfetch: c.fastfetch,
+  cfg = { client_id: c.client_id || "", icon_base_url: c.icon_base_url || "", update_database: c.update_database, legacy_apps: c.legacy_apps, fastfetch: c.fastfetch,
     fields: { ...c.fields }, button: (c.button || []).map(b => ({ ...b })), cycle: c.cycle.map(x => ({ ...x })) };
   $("file").textContent = state.exists ? state.path : `${state.path} (created when you save)`;
   $("save").onclick = save;

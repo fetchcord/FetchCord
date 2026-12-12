@@ -2,11 +2,12 @@ mod autostart;
 mod config;
 mod presence;
 mod ui;
+mod update;
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::thread::sleep;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use db::Database;
 use probe::{Field, Probe, Snapshot};
@@ -102,7 +103,8 @@ fn run(mut args: Vec<String>) -> Result<(), String> {
                 if background {
                     hide_console();
                 }
-                run_presence(config, config_path, &database)
+                // A database given by hand is the one to use; don't replace it.
+                run_presence(config, config_path, database, db_path.is_none())
             }
         }
         _ => Err(USAGE.into()),
@@ -206,8 +208,10 @@ fn print_plan(config: &Config, database: &Database) {
 fn run_presence(
     mut config: Config,
     config_path: Option<PathBuf>,
-    database: &Database,
+    mut database: Database,
+    may_update: bool,
 ) -> Result<(), String> {
+    let mut updater = update::Updater::default();
     // The connection is tied to one Discord application; cycles that use a
     // different one reconnect.
     let mut connection: Option<(String, rpc::Client)> = None;
@@ -229,8 +233,12 @@ fn run_presence(
             }
             Err(_) => {}
         }
+        let source = config.icon_base_url.as_deref().filter(|_| may_update && config.update_database);
+        if let Some(newer) = updater.poll(source, Instant::now()) {
+            database = newer;
+        }
         // Re-probe once per rotation: memory, battery and disk move.
-        let plan = presence::plan(&config, &snapshot(&config), database);
+        let plan = presence::plan(&config, &snapshot(&config), &database);
         let notes = plan.notes();
         if notes != shown_notes {
             for note in &notes {

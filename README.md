@@ -37,6 +37,10 @@ Logos are sent to Discord as image addresses, so they need two things:
 1. A Discord application of your own, from the [developer portal](https://discord.com/developers/applications). Its name is what shows as the activity title.
 2. The `db/icons` folder published at a public https address.
 
+On GitHub the second one is automatic. In the repository's settings, set Pages > Source to "GitHub Actions"; every push that touches `db/` then publishes the icons and the compiled `index.json` to `https://<user>.github.io/<repository>/`. Use that address as the icon address.
+
+Running copies fetch `index.json` from the icon address when they start and once a day, so a new entry reaches everyone without a new release. Turn that off with `update_database = false`.
+
 Enter both on the settings page under "Discord connection". Until then, cards fall back to the original FetchCord's artwork where an entry has it.
 
 ## Adding to the database
@@ -48,6 +52,10 @@ cargo run -p db --bin dbc -- new os "My Distro"
 cargo run -p db --bin dbc -- check
 ```
 
+## Releasing
+
+Pushing a tag such as `v0.1.0` builds binaries for Linux, macOS (Apple silicon and Intel) and Windows and attaches them, with checksums, to a GitHub release. Every push and pull request runs the tests on all three systems.
+
 ## Layout
 
 | Path | What it is |
@@ -58,6 +66,7 @@ cargo run -p db --bin dbc -- check
 | `crates/rpc` | Discord local IPC client |
 | `db/` | The database: one TOML file per entry, and the icons |
 | `tools/` | Scripts that draw the generic icons and fetch brand logos |
+| `.github/workflows/` | CI, release builds, and publishing the database |
 
 ## Credits
 

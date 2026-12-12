@@ -22,6 +22,10 @@ pub const DEFAULT_CONFIG: &str = r#"# rigcord configuration
 # client_id is used.
 # icon_base_url = "https://example.org/rigcord-db/"
 
+# Fetch the newest database (index.json) from icon_base_url when rigcord
+# starts and once a day, so new entries appear without a new release.
+update_database = true
+
 # Show entries that have no icon yet through the original FetchCord's Discord
 # applications, which already carry artwork for them.
 legacy_apps = true
@@ -91,6 +95,7 @@ pub struct Config {
     pub client_id: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub icon_base_url: Option<String>,
+    pub update_database: bool,
     pub legacy_apps: bool,
     pub fastfetch: String,
     pub fields: BTreeMap<String, String>,
@@ -162,6 +167,7 @@ impl Default for Config {
         Config {
             client_id: None,
             icon_base_url: None,
+            update_database: true,
             legacy_apps: true,
             fastfetch: "fastfetch".into(),
             fields: BTreeMap::new(),
