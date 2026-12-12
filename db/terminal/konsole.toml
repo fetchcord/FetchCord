@@ -1,0 +1,3 @@
+name = "Konsole"
+match = ['\bkonsole\b']
+app_id = "741286819676553258"

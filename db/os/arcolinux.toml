@@ -1,0 +1,3 @@
+name = "ArcoLinux"
+match = ['\barco']
+app_id = "745435867971321866"

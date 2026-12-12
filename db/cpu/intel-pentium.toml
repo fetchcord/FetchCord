@@ -1,0 +1,4 @@
+name = "Intel Pentium"
+match = ['\bpentium\b']
+icon = "intel.png"
+app_id = "741203845706940467"

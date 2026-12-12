@@ -1,0 +1,4 @@
+name = "Linux Mint"
+match = ['\blinux ?mint\b']
+icon = "linuxmint.png"
+app_id = "740633577481568317"

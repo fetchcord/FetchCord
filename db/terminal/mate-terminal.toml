@@ -1,0 +1,3 @@
+name = "MATE Terminal"
+match = ['\bmate[- ]terminal\b']
+app_id = "746531413360377856"

@@ -1,0 +1,4 @@
+name = "Acer"
+match = ['\bacer\b', '\baspire\b']
+icon = "acer.png"
+app_id = "744326890512318544"

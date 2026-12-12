@@ -1,0 +1,3 @@
+name = "Windows 11"
+match = ['windows 11']
+app_id = "1057793641525039185"

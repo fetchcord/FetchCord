@@ -1,0 +1,4 @@
+name = "CentOS"
+match = ['\bcentos\b']
+icon = "centos.png"
+app_id = "740483295388631071"

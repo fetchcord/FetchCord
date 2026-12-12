@@ -1,0 +1,4 @@
+name = "MacBook Pro"
+match = ['\bmacbook ?pro']
+icon = "apple.png"
+app_id = "750016315854553138"

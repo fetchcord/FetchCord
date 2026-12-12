@@ -1,0 +1,3 @@
+name = "Windows Terminal"
+match = ['\bwindows ?terminal\b', '\bconhost\b', '\bconsole ?host\b']
+app_id = "878034077444374559"

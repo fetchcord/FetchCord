@@ -1,0 +1,157 @@
+[
+ {
+  "type": "OS",
+  "result": {
+   "name": "Microsoft Windows 11 Pro",
+   "prettyName": "Windows 11 Pro",
+   "version": "23H2",
+   "id": "win32"
+  }
+ },
+ {
+  "type": "Kernel",
+  "result": {
+   "name": "Windows",
+   "release": "10.0.22631"
+  }
+ },
+ {
+  "type": "CPU",
+  "result": {
+   "cpu": "AMD Ryzen 7 7800X3D"
+  }
+ },
+ {
+  "type": "GPU",
+  "result": [
+   {
+    "name": "NVIDIA GeForce RTX 4080",
+    "vendor": "NVIDIA",
+    "type": "Discrete"
+   }
+  ]
+ },
+ {
+  "type": "Memory",
+  "result": {
+   "total": 34359738368,
+   "used": 16106127360
+  }
+ },
+ {
+  "type": "Packages",
+  "result": {
+   "all": 120
+  }
+ },
+ {
+  "type": "Shell",
+  "result": {
+   "prettyName": "PowerShell"
+  }
+ },
+ {
+  "type": "Terminal",
+  "result": {
+   "prettyName": "Windows Terminal"
+  }
+ },
+ {
+  "type": "DE",
+  "result": {
+   "processName": "explorer.exe",
+   "prettyName": "Fluent",
+   "version": ""
+  }
+ },
+ {
+  "type": "WM",
+  "result": {
+   "processName": "dwm.exe",
+   "prettyName": "Desktop Window Manager",
+   "protocolName": "",
+   "pluginName": "",
+   "version": ""
+  }
+ },
+ {
+  "type": "Host",
+  "result": {
+   "family": "",
+   "name": "MS-7E12",
+   "version": "1.0",
+   "sku": "",
+   "vendor": "Micro-Star International Co., Ltd.",
+   "serial": "",
+   "uuid": ""
+  }
+ },
+ {
+  "type": "Board",
+  "result": {
+   "name": "MAG B650 TOMAHAWK WIFI (MS-7E12)",
+   "vendor": "Micro-Star International Co., Ltd.",
+   "version": "1.0",
+   "serial": ""
+  }
+ },
+ {
+  "type": "Chassis",
+  "result": {
+   "type": "Desktop",
+   "vendor": "",
+   "version": "",
+   "serial": ""
+  }
+ },
+ {
+  "type": "Display",
+  "result": [
+   {
+    "name": "DELL P2419H",
+    "primary": false,
+    "output": {
+     "width": 1920,
+     "height": 1080,
+     "refreshRate": 60.0
+    }
+   },
+   {
+    "name": "DELL S2721DGF",
+    "primary": true,
+    "output": {
+     "width": 2560,
+     "height": 1440,
+     "refreshRate": 165.0
+    }
+   }
+  ]
+ },
+ {
+  "type": "Battery",
+  "error": "No batteries found"
+ },
+ {
+  "type": "Disk",
+  "result": [
+   {
+    "bytes": {
+     "free": 250000000000,
+     "total": 999000000000
+    },
+    "filesystem": "NTFS",
+    "mountpoint": "C:\\",
+    "name": "Windows"
+   },
+   {
+    "bytes": {
+     "free": 900000000000,
+     "total": 2000000000000
+    },
+    "filesystem": "NTFS",
+    "mountpoint": "D:\\",
+    "name": "Data"
+   }
+  ]
+ }
+]

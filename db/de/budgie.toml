@@ -1,0 +1,2 @@
+name = "Budgie"
+match = ['\bbudgie\b']

@@ -1,0 +1,3 @@
+name = "LMDE"
+match = ['\blmde\b']
+app_id = "741726946588622988"

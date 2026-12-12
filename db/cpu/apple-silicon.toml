@@ -1,0 +1,4 @@
+name = "Apple Silicon"
+match = ['\bapple m\d']
+icon = "apple.png"
+app_id = "1490489143522758866"

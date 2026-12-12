@@ -1,0 +1,4 @@
+name = "GNOME Terminal"
+match = ['\bgnome[- ]terminal\b']
+icon = "gnometerminal.png"
+app_id = "741328861115056160"

@@ -1,0 +1,3 @@
+name = "Apple Terminal"
+match = ['\bapple[_ ]terminal\b', '^terminal(\.app)?$', '\biterm']
+app_id = "744950796298354689"

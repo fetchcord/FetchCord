@@ -1,0 +1,3 @@
+name = "Windows 10"
+match = ['windows 10']
+app_id = "741949889465942099"

@@ -1,0 +1,4 @@
+name = "kitty"
+match = ['\bkitty\b']
+icon = "kitty.png"
+app_id = "741285676250824725"

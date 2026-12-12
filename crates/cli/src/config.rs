@@ -1,0 +1,406 @@
+//! The user's config file.
+
+use std::collections::BTreeMap;
+use std::path::PathBuf;
+
+use db::Category;
+use probe::Field;
+use serde::{Deserialize, Serialize};
+
+/// Discord allows 5 presence updates per 20 seconds.
+pub const MIN_SECONDS: u64 = 5;
+
+/// Written by `rigcord init`. Parsing it must give `Config::default()`,
+/// which a test checks, so the file never drifts from the real defaults.
+pub const DEFAULT_CONFIG: &str = r#"# rigcord configuration
+
+# Your own Discord application id (https://discord.com/developers/applications).
+# Entries that ship an icon are shown through this application.
+# client_id = "123456789012345678"
+
+# Where the database icons are served from. Needed for icons to show when
+# client_id is used.
+# icon_base_url = "https://example.org/rigcord-db/"
+
+# Show entries that have no icon yet through the original FetchCord's Discord
+# applications, which already carry artwork for them.
+legacy_apps = true
+
+# fastfetch executable. Set to "" to use only the built-in detection.
+fastfetch = "fastfetch"
+
+# Override or hide a detected value. An empty string hides the field.
+# The terminal is the one most worth setting by hand: it is detected from
+# whatever launched rigcord, which is wrong when it starts at login.
+[fields]
+# terminal = "kitty"
+
+# Up to two links shown as buttons on your profile.
+# [[button]]
+# label = "My dotfiles"
+# url = "https://example.org/dotfiles"
+
+# The presence rotates through these cards. `details` and `state` are the two
+# text lines; write any field in braces. A line is left out when one of its
+# fields is unknown, and a card with nothing to show is skipped.
+# `large` and `small` name the fields whose icons are shown.
+#
+# Fields: os kernel cpu gpu memory packages shell terminal de wm host chassis
+#         resolution battery disk cpu-usage memory-usage swap uptime
+
+[[cycle]]
+details = "{os}"
+state = "{kernel}"
+large = "os"
+small = "de"
+seconds = 30
+
+[[cycle]]
+details = "{cpu}"
+state = "{gpu}"
+large = "cpu"
+small = "gpu"
+seconds = 30
+
+[[cycle]]
+details = "{memory} RAM"
+state = "{disk} disk"
+large = "memory"
+small = "disk"
+seconds = 30
+
+[[cycle]]
+details = "{host}"
+state = "{resolution}"
+large = "host"
+small = "chassis"
+seconds = 30
+
+[[cycle]]
+details = "{terminal}"
+state = "{shell}"
+large = "terminal"
+small = "shell"
+seconds = 30
+"#;
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct Config {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub client_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub icon_base_url: Option<String>,
+    pub legacy_apps: bool,
+    pub fastfetch: String,
+    pub fields: BTreeMap<String, String>,
+    #[serde(rename = "button", skip_serializing_if = "Vec::is_empty")]
+    pub buttons: Vec<Button>,
+    #[serde(rename = "cycle")]
+    pub cycles: Vec<Cycle>,
+}
+
+/// A link shown under the presence.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Button {
+    pub label: String,
+    pub url: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Cycle {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub details: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub state: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub large: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub small: Option<String>,
+    #[serde(default = "default_seconds")]
+    pub seconds: u64,
+}
+
+fn default_seconds() -> u64 {
+    30
+}
+
+/// Ready-made cards, offered by the settings page. The first five are the
+/// default rotation.
+pub const PRESETS: [(&str, &str, &str, &str, &str); 12] = [
+    ("System", "{os}", "{kernel}", "os", "de"),
+    ("Processor", "{cpu}", "{gpu}", "cpu", "gpu"),
+    ("Memory", "{memory} RAM", "{disk} disk", "memory", "disk"),
+    ("Mainboard", "{host}", "{resolution}", "host", "chassis"),
+    ("Terminal", "{terminal}", "{shell}", "terminal", "shell"),
+    ("Graphics", "{gpu}", "{resolution}", "gpu", "resolution"),
+    ("Storage", "{disk} disk", "{swap} swap", "disk", "swap"),
+    ("System usage", "CPU {cpu-usage} · RAM {memory-usage}", "up {uptime}", "cpu-usage", "memory-usage"),
+    ("Desktop", "{de}", "{wm}", "de", "wm"),
+    ("Packages", "{packages} packages", "{os}", "packages", "os"),
+    ("Battery", "Battery {battery}", "{host}", "battery", "chassis"),
+    ("Uptime", "up {uptime}", "{kernel}", "uptime", "kernel"),
+];
+
+impl Cycle {
+    pub fn preset(index: usize) -> Cycle {
+        let (_, details, state, large, small) = PRESETS[index];
+        Cycle {
+            details: Some(details.into()),
+            state: Some(state.into()),
+            large: Some(large.into()),
+            small: Some(small.into()),
+            seconds: default_seconds(),
+        }
+    }
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        Config {
+            client_id: None,
+            icon_base_url: None,
+            legacy_apps: true,
+            fastfetch: "fastfetch".into(),
+            fields: BTreeMap::new(),
+            buttons: Vec::new(),
+            cycles: (0..5).map(Cycle::preset).collect(),
+        }
+    }
+}
+
+impl Config {
+    /// Parse and validate. Every mistake is reported in one go.
+    pub fn parse(text: &str) -> Result<Config, String> {
+        let config: Config = toml::from_str(text).map_err(|e| e.to_string())?;
+        config.validate()
+    }
+
+    /// The config as a file. Comments are not kept.
+    pub fn to_toml(&self) -> String {
+        toml::to_string(self).expect("a config is always representable as TOML")
+    }
+
+    pub fn validate(self) -> Result<Config, String> {
+        let mut config = self;
+        let mut errors = Vec::new();
+        // The settings page sends empty strings for fields left blank.
+        config.client_id = config.client_id.filter(|v| !v.trim().is_empty());
+        config.icon_base_url = config.icon_base_url.filter(|v| !v.trim().is_empty());
+        for cycle in &mut config.cycles {
+            for slot in [&mut cycle.details, &mut cycle.state, &mut cycle.large, &mut cycle.small] {
+                if slot.as_deref().is_some_and(|v| v.trim().is_empty()) {
+                    *slot = None;
+                }
+            }
+        }
+
+        if let Some(id) = &config.client_id {
+            if id.is_empty() || !id.bytes().all(|b| b.is_ascii_digit()) {
+                errors.push(format!("client_id must be a numeric Discord application id, got `{id}`"));
+            }
+        }
+        if let Some(url) = &mut config.icon_base_url {
+            if !url.starts_with("https://") {
+                errors.push("icon_base_url must start with https:// (Discord only loads https images)".into());
+            }
+            if !url.ends_with('/') {
+                url.push('/');
+            }
+        }
+        for name in config.fields.keys() {
+            if let Err(e) = name.parse::<Field>() {
+                errors.push(format!("[fields]: {e}"));
+            }
+        }
+        if config.buttons.len() > 2 {
+            errors.push("Discord shows at most 2 buttons".into());
+        }
+        for (i, button) in config.buttons.iter().enumerate() {
+            let n = i + 1;
+            if !(1..=32).contains(&button.label.trim().chars().count()) {
+                errors.push(format!("button {n}: label must be 1 to 32 characters"));
+            }
+            if !button.url.starts_with("https://") || button.url.len() > 512 {
+                errors.push(format!("button {n}: url must start with https:// and be at most 512 characters"));
+            }
+        }
+        if config.cycles.is_empty() {
+            errors.push("at least one [[cycle]] is needed".into());
+        }
+        for (i, cycle) in config.cycles.iter().enumerate() {
+            let n = i + 1;
+            if cycle.seconds < MIN_SECONDS {
+                errors.push(format!("cycle {n}: seconds must be at least {MIN_SECONDS}"));
+            }
+            if cycle.details.is_none() && cycle.state.is_none() {
+                errors.push(format!("cycle {n}: needs `details` or `state`"));
+            }
+            for line in [&cycle.details, &cycle.state].into_iter().flatten() {
+                if let Err(e) = parse_template(line) {
+                    errors.push(format!("cycle {n}: {e}"));
+                }
+            }
+            for (key, value) in [("large", &cycle.large), ("small", &cycle.small)] {
+                if let Some(name) = value {
+                    if let Err(e) = name.parse::<Field>() {
+                        errors.push(format!("cycle {n}: `{key}`: {e}"));
+                    }
+                }
+            }
+        }
+
+        if errors.is_empty() {
+            Ok(config)
+        } else {
+            Err(errors.join("\n"))
+        }
+    }
+
+    /// Load the config file, or the defaults when there is none.
+    pub fn load(path: Option<PathBuf>) -> Result<Config, String> {
+        let explicit = path.is_some();
+        let Some(path) = path.or_else(default_path) else {
+            return Ok(Config::default());
+        };
+        match std::fs::read_to_string(&path) {
+            Ok(text) => Config::parse(&text).map_err(|e| format!("{}:\n{e}", path.display())),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound && !explicit => Ok(Config::default()),
+            Err(e) => Err(format!("{}: {e}", path.display())),
+        }
+    }
+}
+
+/// The database category a field's entries live in, if it has one. Fields
+/// without one (memory, disk, ...) only ever show a generic icon.
+pub fn category_of(field: Field) -> Option<Category> {
+    field.as_str().parse().ok()
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum Part {
+    Text(String),
+    Field(Field),
+}
+
+/// Split "{memory} RAM" into its field and text parts.
+pub fn parse_template(template: &str) -> Result<Vec<Part>, String> {
+    let mut parts = Vec::new();
+    let mut rest = template;
+    while let Some(open) = rest.find('{') {
+        if open > 0 {
+            parts.push(Part::Text(rest[..open].to_owned()));
+        }
+        let close = rest[open..]
+            .find('}')
+            .ok_or_else(|| format!("`{template}` has a `{{` without a closing `}}`"))?;
+        let name = &rest[open + 1..open + close];
+        parts.push(Part::Field(name.parse().map_err(|e| format!("in `{template}`: {e}"))?));
+        rest = &rest[open + close + 1..];
+    }
+    if !rest.is_empty() {
+        parts.push(Part::Text(rest.to_owned()));
+    }
+    Ok(parts)
+}
+
+/// Where the config file lives on this platform.
+pub fn default_path() -> Option<PathBuf> {
+    let var = |name: &str| std::env::var_os(name).filter(|v| !v.is_empty()).map(PathBuf::from);
+    let dir = if cfg!(windows) {
+        var("APPDATA")?
+    } else if cfg!(target_os = "macos") {
+        var("HOME")?.join("Library/Application Support")
+    } else {
+        var("XDG_CONFIG_HOME").or_else(|| Some(var("HOME")?.join(".config")))?
+    };
+    Some(dir.join("rigcord").join("config.toml"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn default_file_matches_default_config() {
+        assert_eq!(Config::parse(DEFAULT_CONFIG).unwrap(), Config::default());
+        assert_eq!(Config::parse("").unwrap(), Config::default());
+    }
+
+    #[test]
+    fn survives_a_round_trip_through_toml() {
+        let mut config = Config { client_id: Some("123".into()), ..Config::default() };
+        config.fields.insert("terminal".into(), "kitty".into());
+        config.buttons.push(Button { label: "Dotfiles".into(), url: "https://example.org".into() });
+        config.cycles[0].small = None;
+        assert_eq!(Config::parse(&config.to_toml()).unwrap(), config);
+    }
+
+    #[test]
+    fn every_preset_is_valid() {
+        let cycles = (0..PRESETS.len()).map(Cycle::preset).collect();
+        Config { cycles, ..Config::default() }.validate().unwrap();
+    }
+
+    #[test]
+    fn templates() {
+        assert_eq!(
+            parse_template("{memory} RAM").unwrap(),
+            vec![Part::Field(Field::Memory), Part::Text(" RAM".into())]
+        );
+        assert_eq!(parse_template("plain").unwrap(), vec![Part::Text("plain".into())]);
+        assert!(parse_template("{nope}").unwrap_err().contains("unknown field `nope`"));
+        assert!(parse_template("{os").unwrap_err().contains("without a closing"));
+    }
+
+    #[test]
+    fn reports_all_mistakes_together() {
+        let error = Config::parse(
+            r#"
+            client_id = "abc"
+            icon_base_url = "http://example.org"
+            [fields]
+            colour = "red"
+            [[button]]
+            label = ""
+            url = "http://example.org"
+            [[button]]
+            label = "b"
+            url = "https://example.org"
+            [[button]]
+            label = "c"
+            url = "https://example.org"
+            [[cycle]]
+            details = "{nope}"
+            large = "nope"
+            seconds = 1
+            [[cycle]]
+            small = "os"
+            "#,
+        )
+        .unwrap_err();
+        for expected in [
+            "client_id must be a numeric",
+            "icon_base_url must start with https://",
+            "[fields]: unknown field `colour`",
+            "cycle 1: seconds must be at least 5",
+            "cycle 1: in `{nope}`: unknown field `nope`",
+            "cycle 1: `large`: unknown field `nope`",
+            "Discord shows at most 2 buttons",
+            "button 1: label must be 1 to 32 characters",
+            "button 1: url must start with https://",
+            "cycle 2: needs `details` or `state`",
+        ] {
+            assert!(error.contains(expected), "missing `{expected}` in:\n{error}");
+        }
+    }
+
+    #[test]
+    fn normalizes_base_url_and_rejects_unknown_keys() {
+        let config = Config::parse("icon_base_url = \"https://example.org/db\"").unwrap();
+        assert_eq!(config.icon_base_url.as_deref(), Some("https://example.org/db/"));
+        assert!(Config::parse("colour = 1").unwrap_err().contains("unknown field `colour`"));
+    }
+}

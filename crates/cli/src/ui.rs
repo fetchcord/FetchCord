@@ -1,0 +1,258 @@
+//! `rigcord ui`: a settings page served on localhost.
+//!
+//! The page edits the same config file the presence reads. The server only
+//! listens on 127.0.0.1, and because any website can make a browser send
+//! requests to localhost, the API additionally requires a per-run token that
+//! only the page itself is given, and refuses requests addressed to any other
+//! host name.
+
+use std::cell::RefCell;
+use std::io::Read;
+use std::path::{Path, PathBuf};
+
+use db::Database;
+use probe::{Field, Probe, Snapshot};
+use serde_json::{json, Value};
+use tiny_http::{Header, Method, Request, Response, Server};
+
+use crate::config::{Config, PRESETS};
+use crate::presence;
+
+/// The generic icons, built into the binary so the preview always has them
+/// (see build.rs).
+mod embedded {
+    include!(concat!(env!("OUT_DIR"), "/icons.rs"));
+}
+
+const PAGE: &str = include_str!("ui.html");
+const TOKEN_HEADER: &str = "X-Rigcord-Token";
+const MAX_BODY: u64 = 1 << 20;
+
+struct Ui<'a> {
+    config_path: PathBuf,
+    database: &'a Database,
+    /// A `--db` directory, so contributors can preview icons they are adding.
+    db_dir: Option<&'a Path>,
+    token: String,
+    hosts: [String; 2],
+    /// What was last detected, before the config's overrides.
+    detected: RefCell<Snapshot>,
+}
+
+type Reply = Response<std::io::Cursor<Vec<u8>>>;
+
+pub fn serve(
+    config_path: PathBuf,
+    database: &Database,
+    db_dir: Option<&Path>,
+    port: u16,
+    open: bool,
+) -> Result<(), String> {
+    let server = Server::http(("127.0.0.1", port)).map_err(|e| format!("could not start: {e}"))?;
+    let port = server.server_addr().to_ip().map(|a| a.port()).ok_or("could not find the port")?;
+    let url = format!("http://127.0.0.1:{port}/");
+
+    let ui = Ui {
+        config_path,
+        database,
+        db_dir,
+        token: new_token(),
+        hosts: [format!("127.0.0.1:{port}"), format!("localhost:{port}")],
+        detected: RefCell::new(Snapshot::default()),
+    };
+
+    println!("settings page: {url}\npress Ctrl+C to close it");
+    if open {
+        open_browser(&url);
+    }
+    for mut request in server.incoming_requests() {
+        let reply = ui.handle(&mut request);
+        let _ = request.respond(reply);
+    }
+    Ok(())
+}
+
+impl Ui<'_> {
+    fn handle(&self, request: &mut Request) -> Reply {
+        let header = |name: &'static str| {
+            request.headers().iter().find(|h| h.field.equiv(name)).map(|h| h.value.as_str().to_owned())
+        };
+        if !header("Host").is_some_and(|host| self.hosts.contains(&host)) {
+            return text(403, "wrong host");
+        }
+        let authorized = header(TOKEN_HEADER).as_deref() == Some(self.token.as_str());
+        let method = request.method().clone();
+        let path = request.url().split('?').next().unwrap_or_default().to_owned();
+
+        match (method, path.as_str()) {
+            (Method::Get, "/") => {
+                data(PAGE.replace("__TOKEN__", &self.token).into_bytes(), "text/html; charset=utf-8")
+            }
+            (Method::Get, _) if path.starts_with("/icons/") => self.icon(&path[1..]),
+            (_, _) if path.starts_with("/api/") && !authorized => text(403, "missing token"),
+            (Method::Get, "/api/state") => json_reply(self.state()),
+            (Method::Post, "/api/preview" | "/api/save") => {
+                let mut body = String::new();
+                if request.as_reader().take(MAX_BODY).read_to_string(&mut body).is_err() {
+                    return text(400, "unreadable request");
+                }
+                self.post(&path, &body)
+            }
+            _ => text(404, "not found"),
+        }
+    }
+
+    fn post(&self, path: &str, body: &str) -> Reply {
+        let config = match serde_json::from_str::<Config>(body) {
+            Ok(config) => config.validate(),
+            Err(e) => Err(format!("unreadable settings: {e}")),
+        };
+        json_reply(match (path, config) {
+            (_, Err(error)) => json!({ "error": error }),
+            ("/api/save", Ok(config)) => json!({ "error": self.save(&config).err() }),
+            (_, Ok(config)) => self.preview(&config),
+        })
+    }
+
+    fn state(&self) -> Value {
+        let (config, error) = match Config::load(Some(self.config_path.clone())) {
+            Ok(config) => (config, None),
+            // No file yet is the normal first run, not a problem to report.
+            Err(_) if !self.config_path.exists() => (Config::default(), None),
+            Err(e) => (Config::default(), Some(format!("{e}\nShowing the defaults instead."))),
+        };
+
+        let probe = Probe {
+            fastfetch: Some(config.fastfetch.clone()).filter(|f| !f.is_empty()),
+            ..Probe::default()
+        };
+        let snapshot = probe.snapshot();
+        let detected: serde_json::Map<String, Value> = Field::ALL
+            .iter()
+            .filter_map(|f| Some((f.as_str().to_owned(), Value::from(snapshot.get(*f)?))))
+            .collect();
+        let note = snapshot.fastfetch_error.clone();
+        *self.detected.borrow_mut() = snapshot;
+
+        json!({
+            "path": self.config_path.display().to_string(),
+            "exists": self.config_path.exists(),
+            "error": error,
+            "fastfetch_note": note,
+            "config": config,
+            "fields": Field::ALL.iter().map(|f| f.as_str()).collect::<Vec<_>>(),
+            "detected": detected,
+            "presets": PRESETS.iter().map(|(name, details, state, large, small)| json!({
+                "name": name, "details": details, "state": state, "large": large, "small": small,
+            })).collect::<Vec<_>>(),
+        })
+    }
+
+    fn preview(&self, config: &Config) -> Value {
+        let mut snapshot = self.detected.borrow().clone();
+        presence::apply_overrides(config, &mut snapshot);
+
+        // What a real run would do decides which cards exist and what is
+        // said about them.
+        let real = presence::plan(config, &snapshot, self.database);
+
+        // For the pictures, plan again with icons pointed at this server, so
+        // they show even before the user has anywhere to host them.
+        let mut local = config.clone();
+        local.icon_base_url = Some("/".into());
+        local.client_id.get_or_insert_with(|| "0".into());
+        let drawn = presence::plan(&local, &snapshot, self.database);
+
+        let cards: Vec<Value> = drawn
+            .cycles
+            .iter()
+            .filter_map(|card| {
+                // Only cards a real run would send; but drawn as they will
+                // look once the icons are published, so text and pictures agree.
+                real.cycles.iter().find(|c| c.number == card.number)?;
+                Some(json!({
+                    "number": card.number,
+                    "seconds": card.seconds,
+                    "legacy": card.legacy,
+                    "activity": card.activity,
+                }))
+            })
+            .collect();
+        let skipped: Vec<Value> = real
+            .skipped
+            .iter()
+            .map(|(number, reason)| json!({ "number": number, "reason": reason }))
+            .collect();
+        json!({ "error": null, "cards": cards, "skipped": skipped, "warnings": real.warnings })
+    }
+
+    fn save(&self, config: &Config) -> Result<(), String> {
+        let path = &self.config_path;
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent).map_err(|e| format!("{}: {e}", parent.display()))?;
+        }
+        let text = format!("# rigcord configuration, written by `rigcord ui`\n\n{}", config.to_toml());
+        std::fs::write(path, text).map_err(|e| format!("{}: {e}", path.display()))
+    }
+
+    fn icon(&self, relative: &str) -> Reply {
+        let content_type = match relative.rsplit('.').next() {
+            Some("png") => "image/png",
+            Some("jpg" | "jpeg") => "image/jpeg",
+            Some("webp") => "image/webp",
+            Some("gif") => "image/gif",
+            _ => return text(404, "not found"),
+        };
+        if let Some((_, bytes)) = embedded::ICONS.iter().find(|(path, _)| *path == relative) {
+            return data(bytes.to_vec(), content_type);
+        }
+        // Only plain path segments, so a request cannot climb out of the folder.
+        let plain = relative
+            .split('/')
+            .all(|part| !part.is_empty() && part.bytes().all(|b| b.is_ascii_alphanumeric() || b"-_.".contains(&b)) && part != "..");
+        match self.db_dir.filter(|_| plain).and_then(|dir| std::fs::read(dir.join(relative)).ok()) {
+            Some(bytes) => data(bytes, content_type),
+            None => text(404, "not found"),
+        }
+    }
+}
+
+fn data(bytes: Vec<u8>, content_type: &str) -> Reply {
+    Response::from_data(bytes)
+        .with_header(Header::from_bytes("Content-Type", content_type).expect("static header"))
+        // The page and its data must never be reused across runs or tokens.
+        .with_header(Header::from_bytes("Cache-Control", "no-store").expect("static header"))
+}
+
+fn json_reply(value: Value) -> Reply {
+    data(value.to_string().into_bytes(), "application/json")
+}
+
+fn text(status: u16, message: &str) -> Reply {
+    data(message.as_bytes().to_vec(), "text/plain; charset=utf-8").with_status_code(status)
+}
+
+/// 128 bits from the OS, by way of the standard library's hash seeds.
+fn new_token() -> String {
+    use std::collections::hash_map::RandomState;
+    use std::hash::{BuildHasher, Hasher};
+    let word = || RandomState::new().build_hasher().finish();
+    format!("{:016x}{:016x}", word(), word())
+}
+
+fn open_browser(url: &str) {
+    let (program, args): (&str, &[&str]) = if cfg!(windows) {
+        ("cmd", &["/C", "start", ""])
+    } else if cfg!(target_os = "macos") {
+        ("open", &[])
+    } else {
+        ("xdg-open", &[])
+    };
+    let _ = std::process::Command::new(program)
+        .args(args)
+        .arg(url)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn();
+}

@@ -1,0 +1,291 @@
+mod config;
+mod presence;
+mod ui;
+
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+use std::thread::sleep;
+use std::time::Duration;
+
+use db::Database;
+use probe::{Field, Probe, Snapshot};
+
+use config::{category_of, Config};
+
+/// The database as it was when this binary was built (see build.rs).
+const EMBEDDED_INDEX: &str = include_str!(concat!(env!("OUT_DIR"), "/index.json"));
+
+const RETRY: Duration = Duration::from_secs(15);
+
+const USAGE: &str = "\
+rigcord - show your system information as Discord Rich Presence
+
+usage:
+  rigcord              run until stopped (Ctrl+C)
+  rigcord --dry-run    print what would be sent to Discord, then exit
+  rigcord report       show what was detected and which icons matched
+  rigcord ui           open the settings page in your browser
+  rigcord init         write a default config file
+
+options:
+  --config FILE    use this config file
+  --db PATH        use this database (a db/ directory or an index.json)
+                   instead of the built-in one
+  --no-open        with `ui`: print the address instead of opening a browser
+  --port N         with `ui`: listen on this port instead of a free one
+  --version
+";
+
+fn main() -> ExitCode {
+    match run(std::env::args().skip(1).collect()) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(message) => {
+            eprintln!("{message}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn run(mut args: Vec<String>) -> Result<(), String> {
+    let config_path = take_option(&mut args, "--config")?.map(PathBuf::from);
+    let db_path = take_option(&mut args, "--db")?.map(PathBuf::from);
+    let dry_run = take_flag(&mut args, "--dry-run");
+    let no_open = take_flag(&mut args, "--no-open");
+    let port = match take_option(&mut args, "--port")? {
+        Some(port) => port.parse::<u16>().map_err(|_| format!("--port: `{port}` is not a port number"))?,
+        None => 0,
+    };
+
+    match args.iter().map(String::as_str).collect::<Vec<_>>()[..] {
+        ["--version"] => {
+            println!("rigcord {}", env!("CARGO_PKG_VERSION"));
+            Ok(())
+        }
+        ["init"] => init(config_path),
+        ["ui"] => {
+            let path = config_path
+                .or_else(config::default_path)
+                .ok_or("cannot work out where the config file goes; pass --config FILE")?;
+            let database = load_database(db_path.as_deref())?;
+            ui::serve(path, &database, db_path.as_deref().filter(|p| p.is_dir()), port, !no_open)
+        }
+        ["report"] => {
+            let config = Config::load(config_path)?;
+            report(&config, &load_database(db_path.as_deref())?);
+            Ok(())
+        }
+        [] | ["run"] => {
+            let config = Config::load(config_path.clone())?;
+            let database = load_database(db_path.as_deref())?;
+            if dry_run {
+                print_plan(&config, &database);
+                Ok(())
+            } else {
+                run_presence(config, config_path, &database)
+            }
+        }
+        _ => Err(USAGE.into()),
+    }
+}
+
+fn load_database(path: Option<&Path>) -> Result<Database, String> {
+    let Some(path) = path else {
+        return Database::from_json(EMBEDDED_INDEX).map_err(|e| format!("built-in database: {e}"));
+    };
+    if path.is_dir() {
+        let index = db::compile(path).map_err(|problems| {
+            problems.iter().map(|p| p.to_string()).collect::<Vec<_>>().join("\n")
+        })?;
+        return Database::new(index).map_err(|e| e.to_string());
+    }
+    let json = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    Database::from_json(&json).map_err(|e| format!("{}: {e}", path.display()))
+}
+
+fn snapshot(config: &Config) -> Snapshot {
+    let probe = Probe {
+        fastfetch: Some(config.fastfetch.clone()).filter(|f| !f.is_empty()),
+        ..Probe::default()
+    };
+    let mut snapshot = probe.snapshot();
+    presence::apply_overrides(config, &mut snapshot);
+    snapshot
+}
+
+fn init(path: Option<PathBuf>) -> Result<(), String> {
+    let path = path
+        .or_else(config::default_path)
+        .ok_or("cannot work out where the config file goes; pass --config FILE")?;
+    if path.exists() {
+        return Err(format!("{} already exists", path.display()));
+    }
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| format!("{}: {e}", parent.display()))?;
+    }
+    std::fs::write(&path, config::DEFAULT_CONFIG).map_err(|e| format!("{}: {e}", path.display()))?;
+    println!("wrote {}", path.display());
+    Ok(())
+}
+
+fn report(config: &Config, database: &Database) {
+    let snapshot = snapshot(config);
+    if let Some(error) = &snapshot.fastfetch_error {
+        println!("note: {error}; using built-in detection only\n");
+    }
+
+    let mut missing = Vec::new();
+    for field in Field::ALL {
+        let value = snapshot.get(field);
+        let matched = match (value, category_of(field)) {
+            (Some(value), Some(category)) => match database.lookup(category, value) {
+                Some(entry) => {
+                    let art = match (&entry.icon, &entry.app_id) {
+                        (Some(_), _) => "icon",
+                        (None, Some(_)) => "legacy app",
+                        (None, None) => "no icon yet",
+                    };
+                    format!("{category}/{} ({art})", entry.id)
+                }
+                None => {
+                    missing.push((category, value));
+                    "no entry".to_owned()
+                }
+            },
+            _ => String::new(),
+        };
+        println!("{:<11} {:<46} {matched}", field.as_str(), value.unwrap_or("-"));
+    }
+
+    if !missing.is_empty() {
+        println!("\nNot in the database yet. To add one, run this in the rigcord repository");
+        println!("(use the general name, not your exact model), then add an icon:");
+        for (category, value) in missing {
+            println!("  cargo run -p db --bin dbc -- new {category} \"{value}\"");
+        }
+    }
+}
+
+fn print_plan(config: &Config, database: &Database) {
+    let plan = presence::plan(config, &snapshot(config), database);
+    for cycle in &plan.cycles {
+        println!(
+            "card {}: {}s through {} application {}",
+            cycle.number,
+            cycle.seconds,
+            if cycle.legacy { "legacy" } else { "your" },
+            cycle.client_id
+        );
+        println!("{}\n", serde_json::to_string_pretty(&cycle.activity).unwrap());
+    }
+    for note in plan.notes() {
+        println!("{note}");
+    }
+}
+
+fn run_presence(
+    mut config: Config,
+    config_path: Option<PathBuf>,
+    database: &Database,
+) -> Result<(), String> {
+    // The connection is tied to one Discord application; cycles that use a
+    // different one reconnect.
+    let mut connection: Option<(String, rpc::Client)> = None;
+    let mut waiting_for_discord = false;
+    let mut shown_notes: Vec<String> = Vec::new();
+    let mut config_error = String::new();
+
+    loop {
+        // Pick up changes saved by the settings page or an editor. A config
+        // that no longer parses keeps the last good one running.
+        match Config::load(config_path.clone()) {
+            Ok(new) => {
+                config = new;
+                config_error.clear();
+            }
+            Err(e) if e != config_error => {
+                eprintln!("{e}\nkeeping the previous settings");
+                config_error = e;
+            }
+            Err(_) => {}
+        }
+        // Re-probe once per rotation: memory, battery and disk move.
+        let plan = presence::plan(&config, &snapshot(&config), database);
+        let notes = plan.notes();
+        if notes != shown_notes {
+            for note in &notes {
+                eprintln!("{note}");
+            }
+            shown_notes = notes;
+        }
+        if plan.cycles.is_empty() {
+            // Stay alive: the settings page may be about to fix this.
+            connection = None;
+            sleep(RETRY);
+            continue;
+        }
+
+        for cycle in &plan.cycles {
+            if connection.as_ref().is_some_and(|(id, _)| *id != cycle.client_id) {
+                connection = None; // dropping the client closes the socket
+            }
+            if connection.is_none() {
+                match rpc::Client::connect(&cycle.client_id) {
+                    Ok((client, _)) => {
+                        if waiting_for_discord {
+                            eprintln!("connected to Discord");
+                            waiting_for_discord = false;
+                        }
+                        connection = Some((cycle.client_id.clone(), client));
+                    }
+                    Err(rpc::Error::NotRunning) => {
+                        if !waiting_for_discord {
+                            eprintln!("Discord is not running; waiting for it");
+                            waiting_for_discord = true;
+                        }
+                        sleep(RETRY);
+                        continue;
+                    }
+                    Err(e) => {
+                        eprintln!("cycle {}: could not connect: {e}", cycle.number);
+                        sleep(RETRY);
+                        continue;
+                    }
+                }
+            }
+
+            let (_, client) = connection.as_mut().expect("connected above");
+            match client.set_activity(Some(&cycle.activity)) {
+                Ok(_) => sleep(Duration::from_secs(cycle.seconds)),
+                // Discord refused this activity; the connection is still good.
+                Err(e @ rpc::Error::Discord { .. }) => {
+                    eprintln!("cycle {}: {e}", cycle.number);
+                    sleep(Duration::from_secs(config::MIN_SECONDS));
+                }
+                // Discord went away; reconnect on the next cycle.
+                Err(e) => {
+                    eprintln!("lost the connection to Discord: {e}");
+                    connection = None;
+                    sleep(RETRY);
+                }
+            }
+        }
+    }
+}
+
+/// Remove `flag VALUE` from the arguments and return the value.
+fn take_option(args: &mut Vec<String>, flag: &str) -> Result<Option<String>, String> {
+    let Some(at) = args.iter().position(|a| a == flag) else {
+        return Ok(None);
+    };
+    if at + 1 >= args.len() {
+        return Err(format!("{flag} needs a value"));
+    }
+    args.remove(at);
+    Ok(Some(args.remove(at)))
+}
+
+fn take_flag(args: &mut Vec<String>, flag: &str) -> bool {
+    let before = args.len();
+    args.retain(|a| a != flag);
+    args.len() != before
+}

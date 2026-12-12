@@ -1,0 +1,3 @@
+name = "instantOS"
+match = ['\binstantos\b']
+app_id = "744784599653285938"

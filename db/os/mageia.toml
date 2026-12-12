@@ -1,0 +1,3 @@
+name = "Mageia"
+match = ['\bmageia\b']
+app_id = "852639226445299752"

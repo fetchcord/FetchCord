@@ -1,0 +1,3 @@
+name = "Deepin"
+match = ['\bdeepin\b']
+icon = "deepin.png"

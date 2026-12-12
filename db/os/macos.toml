@@ -1,0 +1,4 @@
+name = "macOS"
+match = ['\bmacos\b', '\bmac os x\b']
+icon = "macos.png"
+app_id = "740822755376758944"

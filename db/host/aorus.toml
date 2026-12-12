@@ -1,0 +1,4 @@
+name = "AORUS"
+match = ['\baorus\b']
+app_id = "749061181607772200"
+priority = 1

@@ -1,0 +1,4 @@
+name = "Debian"
+match = ['\bdebian\b']
+icon = "debian.png"
+app_id = "740490017218232392"

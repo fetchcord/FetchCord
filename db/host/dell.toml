@@ -1,0 +1,4 @@
+name = "Dell"
+match = ['\bdell\b', '\balienware\b', '\binspiron\b', '\blatitude\b', '\bprecision\b', '\bvostro\b', '\bxps\b', '\boptiplex\b']
+icon = "dell.png"
+app_id = "785620748021792788"
