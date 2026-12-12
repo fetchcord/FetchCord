@@ -37,6 +37,7 @@ ICONS = {
  "memory-usage": ("#faa61a", line(3.5, 20, 20.5, 20) + rect(5, 12, 3, 8, .5, True) + rect(10.5, 7, 3, 13, .5, True) + rect(16, 4, 3, 16, .5, True)),
  "swap":      ("#a78bfa", line(4, 8.5, 19, 8.5) + line(15.5, 5, 19, 8.5, 15.5, 12) + line(20, 15.5, 5, 15.5) + line(8.5, 12, 5, 15.5, 8.5, 19)),
  "uptime":    ("#f8a532", circle(12, 12, 9) + line(12, 6.5, 12, 12, 16, 14.5)),
+ "hostname":  ("#5dadec", path("M3 11.5 V4.5 A1.5 1.5 0 0 1 4.5 3 H11.5 L21 12.5 L12.5 21 Z") + circle(7.5, 7.5, 1.4)),
 }
 
 TEMPLATE = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">

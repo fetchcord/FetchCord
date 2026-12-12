@@ -50,7 +50,7 @@ fastfetch = "fastfetch"
 # `large` and `small` name the fields whose icons are shown.
 #
 # Fields: os kernel cpu gpu memory packages shell terminal de wm host chassis
-#         resolution battery disk cpu-usage memory-usage swap uptime
+#         resolution battery disk cpu-usage memory-usage swap uptime hostname
 
 [[cycle]]
 details = "{os}"
@@ -134,7 +134,7 @@ fn default_seconds() -> u64 {
 
 /// Ready-made cards, offered by the settings page. The first five are the
 /// default rotation.
-pub const PRESETS: [(&str, &str, &str, &str, &str); 12] = [
+pub const PRESETS: [(&str, &str, &str, &str, &str); 13] = [
     ("System", "{os}", "{kernel}", "os", "de"),
     ("Processor", "{cpu}", "{gpu}", "cpu", "gpu"),
     ("Memory", "{memory} RAM", "{disk} disk", "memory", "disk"),
@@ -147,6 +147,7 @@ pub const PRESETS: [(&str, &str, &str, &str, &str); 12] = [
     ("Packages", "{packages} packages", "{os}", "packages", "os"),
     ("Battery", "Battery {battery}", "{host}", "battery", "chassis"),
     ("Uptime", "up {uptime}", "{kernel}", "uptime", "kernel"),
+    ("This machine", "{os} on {hostname}", "{host}", "os", "hostname"),
 ];
 
 impl Cycle {

@@ -33,10 +33,12 @@ pub enum Field {
     MemoryUsage,
     Swap,
     Uptime,
+    /// The machine's network name, to tell several computers apart.
+    Hostname,
 }
 
 impl Field {
-    pub const ALL: [Field; 19] = [
+    pub const ALL: [Field; 20] = [
         Field::Os,
         Field::Kernel,
         Field::Cpu,
@@ -56,6 +58,7 @@ impl Field {
         Field::MemoryUsage,
         Field::Swap,
         Field::Uptime,
+        Field::Hostname,
     ];
 
     /// The name used in config files. Where a field has icons, this is also
@@ -81,6 +84,7 @@ impl Field {
             Field::MemoryUsage => "memory-usage",
             Field::Swap => "swap",
             Field::Uptime => "uptime",
+            Field::Hostname => "hostname",
         }
     }
 }

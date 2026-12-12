@@ -48,6 +48,7 @@ pub fn fields() -> Fields {
         set(Field::CpuUsage, Some(format!("{:.0}%", system.global_cpu_usage())));
     }
     set(Field::Uptime, System::uptime().ok().map(format_uptime));
+    set(Field::Hostname, System::host_name().ok().map(|name| short_hostname(&name).to_owned()));
 
     if let Ok(disks) = Disks::new_with_refreshed_list() {
         let system_disk = ["/", "C:\\"]
@@ -84,6 +85,11 @@ fn os_name() -> Option<String> {
 }
 
 /// "3d 4h", "4h 12m", "12m"
+/// `nicks-macbook.local` and `desktop.lan` are both just the first label.
+fn short_hostname(name: &str) -> &str {
+    name.split('.').next().unwrap_or(name)
+}
+
 fn format_uptime(seconds: u64) -> String {
     let (days, hours, minutes) = (seconds / 86_400, seconds / 3600 % 24, seconds / 60 % 60);
     match (days, hours) {
@@ -109,7 +115,13 @@ fn kernel_name() -> &'static str {
 
 #[cfg(test)]
 mod tests {
-    use super::format_uptime;
+    use super::{format_uptime, short_hostname};
+
+    #[test]
+    fn hostname_drops_the_domain() {
+        assert_eq!(short_hostname("nicks-macbook.local"), "nicks-macbook");
+        assert_eq!(short_hostname("desktop"), "desktop");
+    }
 
     #[test]
     fn uptime() {
