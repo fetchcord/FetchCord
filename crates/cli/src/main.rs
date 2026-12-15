@@ -24,6 +24,8 @@ const EMBEDDED_INDEX: &str = include_str!(concat!(env!("OUT_DIR"), "/index.json"
 
 const RETRY: Duration = Duration::from_secs(15);
 
+const FOREGROUND: &str = "--foreground";
+
 const USAGE: &str = "\
 FetchCord - show your system information as Discord Rich Presence
 
@@ -47,8 +49,9 @@ options:
                    instead of the built-in one
   --no-open        with `ui`: print the address instead of opening a browser
   --port N         with `ui`: listen on this port instead of a free one
-  --background     with `app`: do not open the settings page
-                   on Windows: run without a console window
+  --background     with `app`: do not open the settings page; started from a
+                   terminal, let go of it (on Windows: no console window)
+  --foreground     with `app --background`: stay attached to the terminal
   --version
 ";
 
@@ -91,11 +94,13 @@ fn run(mut args: Vec<String>) -> Result<(), String> {
     if args.is_empty() && started_as_app() {
         args.push("app".to_owned());
     }
+    let original = args.clone();
     let config_path = take_option(&mut args, "--config")?.map(PathBuf::from);
     let db_path = take_option(&mut args, "--db")?.map(PathBuf::from);
     let dry_run = take_flag(&mut args, "--dry-run");
     let no_open = take_flag(&mut args, "--no-open");
     let background = take_flag(&mut args, "--background");
+    let foreground = take_flag(&mut args, FOREGROUND);
     // Set by a copy that just replaced itself with this one.
     let updated = take_flag(&mut args, upgrade::UPDATED);
     let port = match take_option(&mut args, "--port")? {
@@ -146,6 +151,10 @@ fn run(mut args: Vec<String>) -> Result<(), String> {
                     ui::open_browser(&url);
                 }
                 println!("FetchCord is already running: {url}");
+                return Ok(());
+            }
+            if background && !foreground && in_terminal() && detach(&original, &path)? {
+                println!("FetchCord is running in the background; use its tray icon to open the settings or quit");
                 return Ok(());
             }
             let database = load_database(db_path.as_deref())?;
@@ -481,6 +490,62 @@ fn quit_app(code: i32) {
         sleep(Duration::from_secs(3));
         std::process::exit(code);
     });
+}
+
+/// Whether someone started us from a terminal. A service manager did not,
+/// and it stops everything once the program it started is gone; login
+/// entries written by 4.0.0 do not say `--foreground`.
+fn in_terminal() -> bool {
+    use std::io::IsTerminal;
+    std::io::stdin().is_terminal() || std::io::stdout().is_terminal() || std::io::stderr().is_terminal()
+}
+
+/// Start a detached copy in its own session and wait until it answers.
+/// Returns `false` where `--background` only hides the window (Windows).
+fn detach(args: &[String], config_path: &Path) -> Result<bool, String> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        use std::process::{Command, Stdio};
+
+        unsafe extern "C" {
+            fn setsid() -> i32;
+        }
+
+        // Inside an AppImage our own path is a mount that goes away with us.
+        let exe = match std::env::var_os("APPIMAGE") {
+            Some(image) => PathBuf::from(image),
+            None => std::env::current_exe().map_err(|e| format!("cannot find this program's own path: {e}"))?,
+        };
+        let mut command = Command::new(exe);
+        command.args(args).arg(FOREGROUND);
+        command.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+        // SAFETY: setsid runs in the child before exec and takes no pointers.
+        unsafe {
+            command.pre_exec(|| {
+                if setsid() == -1 {
+                    return Err(std::io::Error::last_os_error());
+                }
+                Ok(())
+            });
+        }
+        let mut child = command.spawn().map_err(|e| format!("could not start in the background: {e}"))?;
+        for _ in 0..100 {
+            if ui::running_instance(config_path).is_some() {
+                return Ok(true);
+            }
+            if let Some(status) = child.try_wait().map_err(|e| e.to_string())? {
+                return Err(format!("could not start in the background: {status}"));
+            }
+            sleep(Duration::from_millis(50));
+        }
+        Ok(true)
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = (args, config_path);
+        Ok(false)
+    }
 }
 
 /// Let go of the console window, for a copy started at sign-in on Windows.

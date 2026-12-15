@@ -311,6 +311,9 @@ fn arguments(now: impl Iterator<Item = String>) -> Vec<String> {
     if !args.iter().any(|arg| arg == "--background") {
         args.push("--background".to_owned());
     }
+    if !args.iter().any(|arg| arg == "--foreground") {
+        args.push("--foreground".to_owned());
+    }
     args
 }
 
@@ -409,7 +412,10 @@ mod tests {
     #[test]
     fn carries_on_with_the_same_arguments() {
         let args = |now: &[&str]| arguments(now.iter().map(|s| s.to_string()));
-        assert_eq!(args(&[]), ["app", "--background"]);
-        assert_eq!(args(&["app", "--background", "--config", "/a b", UPDATED]), ["app", "--background", "--config", "/a b"]);
+        assert_eq!(args(&[]), ["app", "--background", "--foreground"]);
+        assert_eq!(
+            args(&["app", "--background", "--config", "/a b", UPDATED]),
+            ["app", "--background", "--config", "/a b", "--foreground"]
+        );
     }
 }
