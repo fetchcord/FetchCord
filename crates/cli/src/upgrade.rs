@@ -284,7 +284,19 @@ pub fn tidy() {
         for program in ["fetchcord.exe", "fetchcord-app.exe"] {
             discard(&aside(&installed.path.with_file_name(program)));
         }
+        // After an update the list of installed programs still names the
+        // version the installer brought.
+        if installed.path.with_file_name("unins000.exe").exists() {
+            let _ = must(quiet(Path::new("reg")).args(listed_version(env!("CARGO_PKG_VERSION"))));
+        }
     }
+}
+
+/// Arguments for `reg` that correct the version in Windows' list of
+/// installed programs. The name of the key is the installer's `AppId`.
+fn listed_version(version: &str) -> [&str; 9] {
+    const ENTRY: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\FetchCord_is1";
+    ["add", ENTRY, "/v", "DisplayVersion", "/t", "REG_SZ", "/d", version, "/f"]
 }
 
 /// The arguments to carry on with: the same ones, without opening the page.

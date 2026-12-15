@@ -1,6 +1,6 @@
 # Packaging
 
-Files the release workflow uses (`Info.plist`, `AppRun`, `fetchcord.desktop`,
+Files the release workflow uses (`Info.plist`, `AppRun`, `windows-setup.iss`, `fetchcord.desktop`,
 the icons), and the files for package managers.
 
 ## Package managers
