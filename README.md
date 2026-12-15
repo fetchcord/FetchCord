@@ -15,7 +15,7 @@ Join the community on [Discord](https://discord.gg/P4h9kdV).
 
 Linux is where it is developed and used daily. On macOS the background app, linking and `/specs` have been tried by hand on an Apple silicon MacBook. Windows builds pass the automated tests on every change, but the newest features have had little use there yet.
 
-FetchCord 4 keeps the hosted Discord application id, published icon database address and `/specs` relay that rigcord used, so both work side by side. Its settings live in a folder of their own (`fetchcord`): coming from rigcord, set up your cards, start at login and the `/specs` link once more. Releasing, updating and the database formats are otherwise unchanged.
+FetchCord 4 keeps the Discord application id and `/specs` relay that rigcord used, so both work side by side. Its settings live in a folder of their own (`fetchcord`): coming from rigcord, set up your cards, start at login and the `/specs` link once more. Releasing, updating and the database formats are otherwise unchanged.
 
 ## Installing
 
@@ -182,7 +182,7 @@ fetchcord needs no setup: it ships with the project's Discord application and ic
 1. A Discord application of your own, from the [developer portal](https://discord.com/developers/applications). Its name is what shows as the activity title.
 2. An icon address of your own: a public https address serving `index.json` and the `icons` folder.
 
-A fork gets the second one automatically. In the repository's settings, set Pages > Source to "GitHub Actions"; every push that touches `db/` then publishes the icons and the compiled `index.json` to `https://<user>.github.io/<repository>/`.
+A fork gets the second one automatically. In the repository's settings, set Pages > Source to "GitHub Actions"; every push that touches `db/` then publishes the icons and the compiled `index.json` to `https://<user>.github.io/<repository>/`. FetchCord's own copy is at <https://fetchcord.org/FetchCord/>, because the organization's pages use that domain.
 
 Running copies fetch `index.json` from the icon address when they start and once a day, so a new entry reaches everyone without a new release. Turn that off with `update_database = false`.
 

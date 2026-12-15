@@ -119,7 +119,7 @@ test("comparing asks the other person first, and only their yes posts both compu
   let patched;
   const list = { generic: { os: "icons/generic/os.png?v=1" }, categories: { os: [] } };
   globalThis.fetch = async (url, init) => {
-    if (String(url) === "https://nyannoying1337.github.io/rigcord/index.json") return Response.json(list);
+    if (String(url) === "https://fetchcord.org/FetchCord/index.json") return Response.json(list);
     patched = { url: String(url), body: JSON.parse(init.body) };
     return Response.json({});
   };
@@ -132,7 +132,7 @@ test("comparing asks the other person first, and only their yes posts both compu
   const [desktop, , laptop] = patched.body.components[0].components;
   assert.equal(desktop.components[0].content, "### Desktop\n<@424242424242424242>\n**i5-13600K**");
   assert.equal(laptop.components[0].content, "### Laptop\n<@515151515151515151>\n**Ryzen 7**");
-  assert.equal(laptop.accessory.media.url, "https://nyannoying1337.github.io/rigcord/icons/generic/os.png?v=1");
+  assert.equal(laptop.accessory.media.url, "https://fetchcord.org/FetchCord/icons/generic/os.png?v=1");
   assert.deepEqual(patched.body.allowed_mentions, { parse: [] });
 });
 
@@ -191,8 +191,8 @@ test("a comparison keeps to the hardware and finds the system's logo", () => {
   assert.equal(part.components[0].content, ["### Laptop", "<@1> · macOS Golden Gate 27.0.1 · Aqua", "**Apple M4 Max**",
     "Intel Arc B580, Intel UHD Graphics 770", "64.0 GiB memory, 1.81 TiB storage", "2560x1440 @ 240 Hz, 1x1, 2 more",
     "MacBook Pro (16-inch, 2024)", "-# Up 33d 1h · Installed 542 days ago"].join("\n"));
-  assert.equal(part.accessory.media.url, "https://nyannoying1337.github.io/rigcord/icons/os/golden-gate.png?v=1");
-  assert.equal(other.accessory.media.url, "https://nyannoying1337.github.io/rigcord/icons/generic/os.png");
+  assert.equal(part.accessory.media.url, "https://fetchcord.org/FetchCord/icons/os/golden-gate.png?v=1");
+  assert.equal(other.accessory.media.url, "https://fetchcord.org/FetchCord/icons/generic/os.png");
 });
 
 test("a comparison survives odd input from a computer", () => {

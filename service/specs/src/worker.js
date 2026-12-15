@@ -20,7 +20,7 @@ export { Live } from "./live.js";
 const DISCORD = "https://discord.com/api/v10";
 const EPHEMERAL = 64;
 const LAYOUT = 1 << 15;   // a message made of components: headings, logos, dividers
-const ICONS = "https://nyannoying1337.github.io/rigcord/";
+const ICONS = "https://fetchcord.org/FetchCord/";
 
 export default {
   async fetch(request, env, ctx) {

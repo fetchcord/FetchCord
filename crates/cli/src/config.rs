@@ -15,7 +15,7 @@ pub const MIN_SECONDS: u64 = 5;
 /// endpoints and the app id are retained for compatibility.
 pub const DEFAULT_CLIENT_ID: &str = "1581139672741191713";
 /// Where the project publishes `db/icons` and `index.json`.
-pub const DEFAULT_ICON_BASE_URL: &str = "https://nyannoying1337.github.io/rigcord/";
+pub const DEFAULT_ICON_BASE_URL: &str = "https://fetchcord.org/FetchCord/";
 /// The /specs service everyone shares with unless they run their own. Set to
 /// "" to not offer sharing at all.
 pub const DEFAULT_SPECS_URL: &str = "https://rigcord-specs.nyannoying.workers.dev/";
