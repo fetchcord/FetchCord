@@ -81,6 +81,8 @@ Name: "{autoprograms}\FetchCord"; Filename: "{app}\fetchcord-app.exe"
 Name: "{autodesktop}\FetchCord"; Filename: "{app}\fetchcord-app.exe"; Tasks: desktopicon
 
 [Run]
+; If another copy starts at login, this one takes its place.
+Filename: "{app}\fetchcord-app.exe"; Parameters: "autostart move"; Flags: runhidden runasoriginaluser
 Filename: "{app}\fetchcord-app.exe"; Description: "{cm:LaunchProgram,FetchCord}"; Flags: nowait postinstall skipifsilent
 
 [UninstallRun]

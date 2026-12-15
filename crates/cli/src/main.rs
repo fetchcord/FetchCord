@@ -39,6 +39,7 @@ usage:
   fetchcord init         write a default config file
   fetchcord autostart enable     start FetchCord whenever you log in
   fetchcord autostart disable    stop doing that
+  fetchcord autostart move       start this copy instead of the one that starts now
   fetchcord autostart status     say whether it is enabled
 
 options:
@@ -120,7 +121,15 @@ fn run(mut args: Vec<String>) -> Result<(), String> {
             Ok(())
         }
         ["autostart", "disable"] | ["--uninstall-startup"] => autostart::disable().map(|said| println!("{said}")),
-        ["autostart", "status"] | ["--startup-status"] => autostart::status().map(|said| println!("{said}")),
+        ["autostart", "move"] => autostart::take_over().map(|said| println!("{said}")),
+        ["autostart", "status"] | ["--startup-status"] => {
+            println!("{}", autostart::status()?);
+            if let Some(other) = autostart::other() {
+                let gone = if other.gone { ", which is gone" } else { "" };
+                println!("it starts {}{gone}; `fetchcord autostart move` makes it start this copy", other.program.display());
+            }
+            Ok(())
+        }
         ["ui"] => {
             let path = config_path
                 .or_else(config::default_path)
@@ -160,6 +169,7 @@ fn run(mut args: Vec<String>) -> Result<(), String> {
             println!("FetchCord is running in the background; use its tray icon to open the settings or quit");
             hide_console();
             upgrade::tidy();
+            autostart::repair();
             std::thread::spawn(move || run_presence(config, Some(presence_path), for_presence, may_update));
             // The settings page is served from its own thread and tells us
             // its address; the main thread belongs to the tray icon.

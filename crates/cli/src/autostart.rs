@@ -8,8 +8,11 @@
 //! - macOS: a launch agent in `~/Library/LaunchAgents`.
 //! - Windows: a value under the current user's `Run` registry key.
 //!
-//! The text of each file is built by a plain function so it can be tested on
-//! any system; only `enable`, `disable` and `status` touch the machine.
+//! The text of each file is built, and read back, by plain functions so they
+//! can be tested on any system.
+//!
+//! What starts is a fixed path, so moving or replacing the program would
+//! quietly end it. The app therefore looks at every start, see `repair`.
 
 // Only one system's half of this file is used in any one build.
 #![allow(dead_code)]
@@ -169,6 +172,111 @@ pub fn run_key_command(launch: &Launch) -> Result<String, String> {
     Ok(words.into_iter().map(|w| format!("\"{w}\"")).collect::<Vec<_>>().join(" "))
 }
 
+/* ---------- reading them back ---------- */
+
+/// Split a command line into its words. `escape` is the character that makes
+/// the next one literal, where the format has one.
+fn split(line: &str, escape: Option<char>) -> Vec<String> {
+    let (mut words, mut word, mut quoted) = (Vec::new(), None::<String>, false);
+    let mut chars = line.chars();
+    while let Some(c) = chars.next() {
+        match c {
+            c if Some(c) == escape => word.get_or_insert_default().extend(chars.next()),
+            '"' => {
+                quoted = !quoted;
+                word.get_or_insert_default();
+            }
+            ' ' if !quoted => words.extend(word.take()),
+            c => word.get_or_insert_default().push(c),
+        }
+    }
+    words.extend(word);
+    words
+}
+
+fn value<'a>(text: &'a str, key: &str) -> Option<&'a str> {
+    text.lines().find_map(|line| line.strip_prefix(key))
+}
+
+fn read_systemd_unit(text: &str) -> Option<Vec<String>> {
+    let words = split(value(text, "ExecStart=")?, Some('\\'));
+    Some(words.into_iter().map(|w| w.replace("%%", "%").replace("$$", "$")).collect())
+}
+
+fn read_desktop_entry(text: &str) -> Option<Vec<String>> {
+    // First the string escapes of any value, then the quoting of `Exec`.
+    let line = value(text, "Exec=")?.replace("\\\\", "\\");
+    Some(split(&line, Some('\\')).into_iter().map(|w| w.replace("%%", "%")).collect())
+}
+
+fn read_launchd_plist(text: &str) -> Option<Vec<String>> {
+    let list = text.split_once("<key>ProgramArguments</key>")?.1.split_once("</array>")?.0;
+    let unescape = |w: &str| w.replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&");
+    Some(list.split("<string>").skip(1).filter_map(|part| Some(unescape(part.split_once("</string>")?.0))).collect())
+}
+
+fn read_run_key_command(text: &str) -> Vec<String> {
+    split(text, None)
+}
+
+/// What starts at login now, if anything does.
+fn registered() -> Option<Launch> {
+    let mut words = system::registered()?.into_iter();
+    Some(Launch { program: PathBuf::from(words.next()?), args: words.collect() })
+}
+
+/* ---------- when the program has moved ---------- */
+
+/// The program that starts at login, when it is not this copy.
+pub struct Other {
+    pub program: PathBuf,
+    /// It is no longer there, so nothing starts.
+    pub gone: bool,
+}
+
+pub fn other() -> Option<Other> {
+    let here = Launch::current(None, false).ok()?;
+    let program = registered()?.program;
+    let gone = !program.exists();
+    (gone || !same_copy(&program, &here.program)).then_some(Other { program, gone })
+}
+
+fn same_copy(a: &Path, b: &Path) -> bool {
+    let full = |path: &Path| std::fs::canonicalize(path).unwrap_or_else(|_| path.to_owned());
+    let (a, b) = (full(a), full(b));
+    // On Windows the two programs in one folder are one copy.
+    a == b || (cfg!(windows) && a.parent() == b.parent())
+}
+
+/// Start this copy at login instead of the one that does now, with the same
+/// arguments. Does nothing while start at login is off.
+pub fn take_over() -> Result<String, String> {
+    let Some(old) = registered() else { return status() };
+    enable(&Launch { args: old.args, ..Launch::current(None, false)? })
+}
+
+/// Called when the app starts: if the program that should start at login is
+/// gone, start this copy from now on. One that is still there was somebody's
+/// choice, and stays.
+pub fn repair() {
+    let Some(other) = other().filter(|other| other.gone) else { return };
+    let passing = Launch::current(None, false).map_or(true, |here| is_passing(&here.program));
+    if passing {
+        return;
+    }
+    match take_over() {
+        Ok(_) => println!("start at login pointed to {}, which is gone; it starts this copy now", other.program.display()),
+        Err(e) => eprintln!("start at login points to {}, which is gone: {e}", other.program.display()),
+    }
+}
+
+/// Places a program does not stay: a build, a temporary folder, or where
+/// macOS runs a fresh download from.
+fn is_passing(program: &Path) -> bool {
+    program.starts_with(std::env::temp_dir())
+        || program.components().any(|c| c.as_os_str() == "target" || c.as_os_str() == "AppTranslocation")
+}
+
 /* ---------- acting on the machine ---------- */
 
 fn home() -> Result<PathBuf, String> {
@@ -265,6 +373,14 @@ mod system {
         Ok(if removed { "FetchCord will no longer start when you log in." } else { "Autostart was not enabled." }.to_owned())
     }
 
+    pub fn registered() -> Option<Vec<String>> {
+        let read = |path: PathBuf| std::fs::read_to_string(path).ok();
+        match read(unit_path().ok()?) {
+            Some(unit) if ran("systemctl", &["--user", "is-enabled", "--quiet", UNIT]).unwrap_or(false) => read_systemd_unit(&unit),
+            _ => read_desktop_entry(&read(entry_path().ok()?)?),
+        }
+    }
+
     pub fn status() -> Result<String, String> {
         let (unit, entry) = (unit_path()?, entry_path()?);
         if unit.exists() && has_systemd() && ran("systemctl", &["--user", "is-enabled", "--quiet", UNIT])? {
@@ -312,6 +428,10 @@ mod system {
         Ok("FetchCord will no longer start when you log in.".to_owned())
     }
 
+    pub fn registered() -> Option<Vec<String>> {
+        read_launchd_plist(&std::fs::read_to_string(agent_path().ok()?).ok()?)
+    }
+
     pub fn status() -> Result<String, String> {
         let path = agent_path()?;
         Ok(if path.exists() { format!("enabled: launch agent, {}", path.display()) } else { "not enabled".to_owned() })
@@ -336,6 +456,29 @@ mod system {
         Ok("FetchCord will no longer start when you sign in.".to_owned())
     }
 
+    /// Asked of Windows directly: what `reg` prints loses letters that the
+    /// console's old character set does not have.
+    pub fn registered() -> Option<Vec<String>> {
+        #[link(name = "advapi32")]
+        extern "system" {
+            fn RegGetValueW(
+                key: isize, path: *const u16, name: *const u16, flags: u32, kind: *mut u32, data: *mut u16, size: *mut u32,
+            ) -> i32;
+        }
+        const HKEY_CURRENT_USER: isize = 0x8000_0001_u32 as i32 as isize;
+        const TEXT: u32 = 0x2; // RRF_RT_REG_SZ
+        let wide = |text: &str| text.encode_utf16().chain([0]).collect::<Vec<u16>>();
+        let (path, name) = (wide(RUN_KEY.strip_prefix(r"HKCU\")?), wide("fetchcord"));
+        let mut data = vec![0u16; 4096];
+        let mut size = (data.len() * 2) as u32;
+        // SAFETY: both names end in a zero, and `size` is the buffer's size in bytes.
+        let failed = unsafe {
+            RegGetValueW(HKEY_CURRENT_USER, path.as_ptr(), name.as_ptr(), TEXT, std::ptr::null_mut(), data.as_mut_ptr(), &mut size)
+        };
+        let text = data.split(|c| *c == 0).next()?;
+        (failed == 0).then(|| read_run_key_command(&String::from_utf16_lossy(text)))
+    }
+
     pub fn status() -> Result<String, String> {
         let enabled = ran("reg", &["query", RUN_KEY, "/v", "fetchcord"])?;
         Ok(if enabled { "enabled: registry Run key for your user" } else { "not enabled" }.to_owned())
@@ -348,6 +491,7 @@ mod system {
     const NO: &str = "autostart is not supported on this system";
     pub fn enable(_: &Launch) -> Result<String, String> { Err(NO.into()) }
     pub fn disable() -> Result<String, String> { Err(NO.into()) }
+    pub fn registered() -> Option<Vec<String>> { None }
     pub fn status() -> Result<String, String> { Err(NO.into()) }
 }
 
@@ -392,6 +536,27 @@ mod tests {
                 .unwrap();
         assert_eq!(command, r#""C:\Program Files\fetchcord\fetchcord.exe" "--background" "--config" "C:\Users\a b\c.toml""#);
         assert!(run_key_command(&launch(r#"C:\a"b.exe"#, &[])).is_err());
+    }
+
+    #[test]
+    fn every_format_reads_back() {
+        for program in ["/opt/my apps/fetchcord", "/a/50%/$x/R&D <b>/fetchcord", "/home/müller/Fetch.AppImage", r"/odd\name/fetchcord"] {
+            let launch = launch(program, &["app", "--background", "--config", "/a b/100% $HOME.toml"]);
+            let words = Some(launch.words().unwrap().into_iter().map(str::to_owned).collect::<Vec<_>>());
+            assert_eq!(read_systemd_unit(&systemd_unit(&launch).unwrap()), words);
+            assert_eq!(read_desktop_entry(&desktop_entry(&launch).unwrap()), words);
+            assert_eq!(read_launchd_plist(&launchd_plist(&launch).unwrap()), words);
+            assert_eq!(Some(read_run_key_command(&run_key_command(&launch).unwrap())), words);
+        }
+        assert_eq!(read_run_key_command(r#""C:\Users\a b\fetchcord.exe" "app""#), [r"C:\Users\a b\fetchcord.exe", "app"]);
+        assert_eq!(read_systemd_unit("[Service]\n"), None);
+    }
+
+    #[test]
+    fn a_passing_place_is_not_started_at_login() {
+        assert!(is_passing(&std::env::temp_dir().join("x/fetchcord")));
+        assert!(is_passing(Path::new("/private/var/folders/x/AppTranslocation/1/d/fetchcord.app/Contents/MacOS/fetchcord")));
+        assert!(!is_passing(Path::new("/home/a/Apps/fetchcord.AppImage")));
     }
 
     #[test]

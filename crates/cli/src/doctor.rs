@@ -86,7 +86,15 @@ pub fn run(
         None => report.say(Note, "background", "the background app is not running; `fetchcord app` starts it"),
     }
     match autostart::status() {
-        Ok(status) => report.say(Fine, "login", &format!("start at login is {status}")),
+        Ok(status) => match autostart::other() {
+            Some(other) if other.gone => report.say(
+                Problem,
+                "login",
+                &format!("start at login points to {}, which is gone\n`fetchcord autostart move` makes it start this copy", other.program.display()),
+            ),
+            Some(other) => report.say(Note, "login", &format!("start at login starts another copy: {}", other.program.display())),
+            None => report.say(Fine, "login", &format!("start at login is {status}")),
+        },
         Err(e) => report.say(Note, "login", &e),
     }
 

@@ -176,6 +176,8 @@ fetchcord autostart enable
 
 `fetchcord autostart status` says whether it is on, and `fetchcord autostart disable` turns it off. Nothing needs administrator rights: Linux gets a systemd user service (or an autostart entry where there is no systemd user session), macOS a launch agent, and Windows a value in your user's `Run` registry key. If Discord is not open yet, fetchcord waits for it.
 
+If you move or rename the program, open it once: it notices that the old path is gone and starts from the new one. If the old copy is still there, that one keeps starting until you choose **Start this copy** in the settings or run `fetchcord autostart move`.
+
 ## Setting it up as your own
 
 fetchcord needs no setup: it ships with the project's Discord application and icon address built in. Two settings, on the settings page under "Discord connection", let you replace them:

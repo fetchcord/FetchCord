@@ -567,10 +567,21 @@ function pageConnection() {
             try {
               const done = await api("/api/autostart/" + (e.target.checked ? "on" : "off"), {});
               state.autostart = done.autostart;
+              state.autostart_other = done.autostart_other;
               say(done.error || (done.autostart ? "FetchCord will start at login" : "FetchCord will not start at login"), done.error ? "bad" : "ok");
             } catch (_) { say("Not changed: lost the connection to FetchCord.", "bad"); }
             drawPage();
           } }), h("i"))),
+      state.autostart && state.autostart_other && item("Another copy starts at login", `What starts now is ${state.autostart_other}, not the FetchCord you are looking at.`,
+        h("button", { className: "btn", onclick: async () => {
+          try {
+            const done = await api("/api/autostart/move", {});
+            state.autostart = done.autostart;
+            state.autostart_other = done.autostart_other;
+            say(done.error || "This copy will start at login", done.error ? "bad" : "ok");
+          } catch (_) { say("Not changed: lost the connection to FetchCord.", "bad"); }
+          drawPage();
+        } }, "Start this copy")),
       share.available && item("Answer /specs",
         share.state === "linked" ? `Linked. While FetchCord runs, typing /specs in Discord posts this computer in full: every drive, GPU and display, read at that moment. Nothing is stored anywhere else; unlinking just forgets the link here.`
           : share.state === "pending" && share.where === "discord" ? "Approve the request that just appeared in your Discord app."
