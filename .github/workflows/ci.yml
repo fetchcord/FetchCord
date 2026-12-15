@@ -107,13 +107,22 @@ jobs:
           Set-ItemProperty $entry DisplayVersion 0.0.1
           & "$app/fetchcord.exe" autostart enable
           Check "start at login is on" ((Get-ItemProperty $run).fetchcord)
+          # It points to a copy that is gone: the app corrects that when it starts.
+          Set-ItemProperty $run fetchcord '"C:\gone\fetchcord-app.exe" "app" "--background"'
           New-Item -ItemType Directory -Force "$env:APPDATA/fetchcord" | Out-Null
           Set-Content "$env:APPDATA/fetchcord/config.toml" "check_updates = false"
           Start-Process "$app/fetchcord-app.exe" "app", "--background"
           Start-Sleep 10
           Check "the app keeps running" (Get-Process fetchcord-app)
           Check "the listed version is corrected" ((Get-ItemProperty $entry).DisplayVersion -eq $version)
+          $ours = '"' + (Get-Item "$app/fetchcord-app.exe").FullName + '" "app" "--background"'
+          Check "start at login is corrected" ((Get-ItemProperty $run).fetchcord -eq $ours)
+          # It points to another copy that is still there: installing moves it.
+          $there = '"' + (Get-Item target/debug/fetchcord-app.exe).FullName + '" "app" "--background"'
+          Set-ItemProperty $run fetchcord $there
+          & "$app/fetchcord.exe" autostart status
           Check "it installs over a running copy" ((Start-Process ./setup.exe $silent -Wait -PassThru).ExitCode -eq 0)
+          Check "the installed copy starts at login" ((Get-ItemProperty $run).fetchcord -eq $ours)
           Start-Process "$app/fetchcord-app.exe" "app", "--background"
           Start-Sleep 5
 

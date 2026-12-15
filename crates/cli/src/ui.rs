@@ -282,14 +282,16 @@ impl Ui<'_> {
                 self.quit.set(true);
                 json_reply(json!({ "error": null }))
             }
-            (Method::Post, "/api/autostart/on" | "/api/autostart/off") => {
-                let done = if path.ends_with("/on") {
+            (Method::Post, "/api/autostart/on" | "/api/autostart/off" | "/api/autostart/move") => {
+                let done = if path.ends_with("/move") {
+                    autostart::take_over()
+                } else if path.ends_with("/on") {
                     let config = self.app.as_ref().and_then(|app| app.launch_config.as_deref());
                     autostart::Launch::current(config, self.app.is_some()).and_then(|launch| autostart::enable(&launch))
                 } else {
                     autostart::disable()
                 };
-                json_reply(json!({ "error": done.err(), "autostart": autostart_enabled() }))
+                json_reply(json!({ "error": done.err(), "autostart": autostart_enabled(), "autostart_other": autostart_other() }))
             }
             (Method::Get, "/api/share") => json_reply(self.share(None)),
             (Method::Post, "/api/share/link") => json_reply(self.share(Some(true))),
@@ -364,6 +366,7 @@ impl Ui<'_> {
             "games_detected": crate::games::DETECTED_HERE,
             "card_rows": share::CARD_ROWS,
             "autostart": autostart_enabled(),
+            "autostart_other": autostart_other(),
             "path": self.config_path.display().to_string(),
             "exists": self.config_path.exists(),
             "error": error,
@@ -514,6 +517,11 @@ impl Ui<'_> {
 
 fn autostart_enabled() -> bool {
     autostart::status().is_ok_and(|said| said.starts_with("enabled"))
+}
+
+/// The program that starts at login, when it is another copy than this one.
+fn autostart_other() -> Option<String> {
+    autostart::other().map(|other| other.program.display().to_string())
 }
 
 fn data(bytes: Vec<u8>, content_type: &str) -> Reply {
