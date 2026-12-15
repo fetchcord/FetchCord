@@ -279,7 +279,7 @@ async function post(interaction, asker, other, env) {
   console.log(`comparison: ${[mine, theirs].filter(got => got.card).length} of 2 cards arrived`);
   const missing = [[asker, mine], [other, theirs]].filter(([, got]) => !got.card).map(([id, got]) => got.offline
     ? `<@${id}> no longer has rigcord running.`
-    : `The rigcord of <@${id}> did not answer. Comparing needs rigcord 0.4.0 or newer with **Allow comparisons** on.`);
+    : `The rigcord of <@${id}> did not answer. Is that computer awake? Comparing also needs rigcord 0.4.0 or newer with **Allow comparisons** on.`);
   const body = missing.length
     ? { content: missing.join("\n"), components: [], allowed_mentions: { parse: [] } }
     // Discord only takes the newer layout if the older parts are emptied.

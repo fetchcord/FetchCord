@@ -31,18 +31,36 @@ export function answer(computers, path, body) {
   return null;
 }
 
-/** Ask the default computer for its card and wait for the answer.
- * `pending` maps request ids to the functions that settle them. */
+/** Ask for a card and wait for the answer: first the default computer, and
+ * whenever `wait` passes without one, the next computer as well. The first
+ * card to arrive is used. `pending` maps request ids to the functions that
+ * settle them. */
 export function collect(computers, pending, wait = 4000) {
-  const chosen = pick(computers, "");
-  if (!chosen) return Promise.resolve({ offline: true });
+  const order = [];
+  for (let left = computers; left.length && order.length < 3; left = left.filter(c => !order.includes(c))) order.push(pick(left, ""));
+  if (!order.length) return Promise.resolve({ offline: true });
   const id = crypto.randomUUID();
   return new Promise(resolve => {
-    const timer = setTimeout(() => { pending.delete(id); resolve({ silent: true }); }, wait);
-    pending.set(id, card => { clearTimeout(timer); pending.delete(id); resolve({ card }); });
-    chosen.send(JSON.stringify({ want: { id } }));
+    let timer;
+    const settle = result => { clearTimeout(timer); pending.delete(id); resolve(result); };
+    const next = () => {
+      const computer = order.shift();
+      if (!computer) return settle({ silent: true });
+      timer = setTimeout(next, wait);
+      // A connection that just broke must not end the search.
+      try { computer.send(JSON.stringify({ want: { id } })); } catch { /* the next one is asked after the wait */ }
+    };
+    pending.set(id, card => settle({ card }));
+    next();
   });
 }
+
+// rigcord says hello every 30 seconds. A computer that went to sleep or lost
+// its network leaves a connection that looks open but stays quiet.
+const QUIET = 100_000;
+
+/** Whether a computer was heard from recently. */
+export const awake = (heard, since, now) => now - Math.max(heard ?? 0, since) < QUIET;
 
 /** A message from a computer: hand a card to whoever is waiting for it. */
 export function deliver(pending, text) {
@@ -60,8 +78,15 @@ export class Live {
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong"));
   }
 
-  computers() {
+  /** Every open connection, also of computers that have gone quiet. */
+  connections() {
     return this.ctx.getWebSockets().map(socket => ({ ...socket.deserializeAttachment(), send: text => socket.send(text), socket }));
+  }
+
+  /** The computers that can be asked right now. */
+  computers() {
+    const now = Date.now();
+    return this.connections().filter(c => awake(this.ctx.getWebSocketAutoResponseTimestamp(c.socket)?.getTime(), c.since, now));
   }
 
   async fetch(request) {
@@ -74,7 +99,7 @@ export class Live {
     }
 
     const name = url.searchParams.get("name") || "Computer";
-    const others = this.computers();
+    const others = this.connections();
     // A computer that reconnects replaces its old connection.
     for (const old of others.filter(c => c.name === name)) old.socket.close(1000, "replaced");
     if (others.filter(c => c.name !== name).length >= MAX_COMPUTERS) return json({ error: "too many computers" }, 409);
