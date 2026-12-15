@@ -214,12 +214,138 @@ fn open_pipe() -> Result<Box<dyn Pipe>> {
 
 #[cfg(windows)]
 fn open_pipe() -> Result<Box<dyn Pipe>> {
-    let _ = IO_TIMEOUT; // named pipes opened through std have no timeouts
     for i in 0..10 {
-        let path = format!(r"\\.\pipe\discord-ipc-{i}");
-        if let Ok(file) = std::fs::OpenOptions::new().read(true).write(true).open(path) {
-            return Ok(Box::new(file));
+        if let Ok(pipe) = windows::Limited::open(&format!(r"\\.\pipe\discord-ipc-{i}"), IO_TIMEOUT) {
+            return Ok(Box::new(pipe));
         }
     }
     Err(Error::NotRunning)
+}
+
+#[cfg(windows)]
+mod windows {
+    use std::fs::File;
+    use std::io::{self, Read, Write};
+    use std::os::windows::io::AsRawHandle;
+    use std::time::{Duration, Instant};
+
+    const LOOK_AGAIN: Duration = Duration::from_millis(10);
+
+    /// A named pipe whose reads give up after a while. Windows has no such
+    /// setting for a pipe opened as a file, and a Discord that hangs would
+    /// otherwise hang us too, so look for data first and read only what is
+    /// there. Writes need no limit: one short frame at a time fits in the
+    /// pipe's buffer, and the next one waits for the answer.
+    pub struct Limited {
+        file: File,
+        limit: Duration,
+    }
+
+    impl Limited {
+        pub fn open(path: &str, limit: Duration) -> io::Result<Limited> {
+            Ok(Limited { file: File::options().read(true).write(true).open(path)?, limit })
+        }
+
+        /// How many bytes can be read without waiting.
+        fn available(&self) -> io::Result<usize> {
+            #[link(name = "kernel32")]
+            extern "system" {
+                fn PeekNamedPipe(
+                    pipe: *mut std::ffi::c_void, buffer: *mut u8, size: u32, read: *mut u32, available: *mut u32, left: *mut u32,
+                ) -> i32;
+            }
+            let none = std::ptr::null_mut;
+            let mut available = 0;
+            // SAFETY: the handle is open as long as `file` is, and the call
+            // is told that there is no buffer to copy into.
+            let worked = unsafe { PeekNamedPipe(self.file.as_raw_handle().cast(), std::ptr::null_mut(), 0, none(), &mut available, none()) };
+            if worked == 0 {
+                return Err(io::Error::last_os_error());
+            }
+            Ok(available as usize)
+        }
+    }
+
+    impl Read for Limited {
+        fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+            let deadline = Instant::now() + self.limit;
+            loop {
+                let available = self.available()?;
+                if available > 0 || buffer.is_empty() {
+                    let size = available.min(buffer.len());
+                    return self.file.read(&mut buffer[..size]);
+                }
+                if Instant::now() >= deadline {
+                    return Err(io::Error::new(io::ErrorKind::TimedOut, "no answer in time"));
+                }
+                std::thread::sleep(LOOK_AGAIN);
+            }
+        }
+    }
+
+    impl Write for Limited {
+        fn write(&mut self, buffer: &[u8]) -> io::Result<usize> {
+            self.file.write(buffer)
+        }
+        fn flush(&mut self) -> io::Result<()> {
+            self.file.flush()
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+        use std::os::windows::io::FromRawHandle;
+
+        /// The other end of a pipe, as Discord would hold it.
+        fn server(path: &str) -> File {
+            #[link(name = "kernel32")]
+            extern "system" {
+                fn CreateNamedPipeW(
+                    name: *const u16, open: u32, mode: u32, instances: u32, out: u32, input: u32, timeout: u32,
+                    security: *mut std::ffi::c_void,
+                ) -> *mut std::ffi::c_void;
+            }
+            const BOTH_WAYS: u32 = 3;
+            let name: Vec<u16> = path.encode_utf16().chain([0]).collect();
+            // SAFETY: the name ends in a zero, and the handle is ours alone.
+            unsafe {
+                let handle = CreateNamedPipeW(name.as_ptr(), BOTH_WAYS, 0, 1, 4096, 4096, 0, std::ptr::null_mut());
+                assert!(handle as isize != -1, "{}", io::Error::last_os_error());
+                File::from_raw_handle(handle.cast())
+            }
+        }
+
+        #[test]
+        fn a_silent_discord_is_given_up_on() {
+            let path = format!(r"\\.\pipe\fetchcord-test-{}", std::process::id());
+            let mut discord = server(&path);
+            let mut pipe = Limited::open(&path, Duration::from_millis(300)).unwrap();
+
+            pipe.write_all(b"hello").unwrap();
+            let mut heard = [0; 5];
+            discord.read_exact(&mut heard).unwrap();
+            assert_eq!(&heard, b"hello");
+
+            // Nothing comes back.
+            let began = Instant::now();
+            let mut answer = [0; 4];
+            assert_eq!(pipe.read_exact(&mut answer).unwrap_err().kind(), io::ErrorKind::TimedOut);
+            assert!(began.elapsed() >= Duration::from_millis(300) && began.elapsed() < Duration::from_secs(5));
+
+            // The pipe still works, also for an answer in two parts.
+            let late = std::thread::spawn(move || {
+                discord.write_all(b"ab").unwrap();
+                std::thread::sleep(Duration::from_millis(100));
+                discord.write_all(b"cd").unwrap();
+                discord
+            });
+            pipe.read_exact(&mut answer).unwrap();
+            assert_eq!(&answer, b"abcd");
+
+            // Discord quits: that is noticed at once, not after the limit.
+            drop(late.join().unwrap());
+            assert_ne!(pipe.read(&mut answer).unwrap_err().kind(), io::ErrorKind::TimedOut);
+        }
+    }
 }

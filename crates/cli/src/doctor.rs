@@ -5,6 +5,7 @@
 //! account, no hostname and no home folder. It only looks: nothing is
 //! changed, and nothing is sent that a normal run would not send.
 
+use std::io::ErrorKind;
 use std::path::Path;
 
 use probe::{Field, Snapshot};
@@ -124,6 +125,9 @@ pub fn run(
             "discord",
             "not found. The desktop app must be open; Discord in a browser or on a phone cannot show a presence.",
         ),
+        Err(rpc::Error::Io(e)) if matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) => {
+            report.say(Problem, "discord", "running, but it does not answer; quit Discord completely and open it again")
+        }
         Err(e) => report.say(Problem, "discord", &format!("running, but refused the connection: {e}")),
     }
 
