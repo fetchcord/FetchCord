@@ -1,0 +1,3 @@
+name = "Ultramarine Linux"
+match = ['\bultramarine\b']
+icon = "linux.png"

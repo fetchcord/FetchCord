@@ -1,0 +1,2 @@
+name = "Terminator"
+match = ['\bterminator\b']
