@@ -13,6 +13,13 @@
   #error Pass the folder with fetchcord.exe and fetchcord-app.exe: /DSource=...
 #endif
 
+; Windows' own version fields take numbers only: 4.1.0-test counts as 4.1.0.
+#if Pos("-", Version) > 0
+  #define Numbers Copy(Version, 1, Pos("-", Version) - 1)
+#else
+  #define Numbers Version
+#endif
+
 [Setup]
 ; Never change this: it is how a newer installer finds the older copy, and
 ; upgrade.rs knows it too.
@@ -26,6 +33,8 @@ AppSupportURL=https://github.com/fetchcord/FetchCord/issues
 AppUpdatesURL=https://github.com/fetchcord/FetchCord/releases
 VersionInfoProductName=FetchCord
 VersionInfoDescription=FetchCord installer
+VersionInfoVersion={#Numbers}
+VersionInfoTextVersion={#Version}
 VersionInfoProductTextVersion={#Version}
 PrivilegesRequired=lowest
 PrivilegesRequiredOverridesAllowed=dialog commandline

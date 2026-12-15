@@ -85,7 +85,11 @@ jobs:
           Check "it is in the Start menu" (Test-Path "$env:APPDATA/Microsoft/Windows/Start Menu/Programs/FetchCord.lnk")
           Check "it is in the list of programs" ((Get-ItemProperty $entry).DisplayVersion -eq $version)
           foreach ($file in "$app/fetchcord.exe", "$app/fetchcord-app.exe", "./setup.exe") {
-            Check "$file says what it is" ((Get-Item $file).VersionInfo.ProductName.Trim() -eq "FetchCord")
+            $info = (Get-Item $file).VersionInfo
+            $numbers = [version]"$($version.Split("-")[0]).0"
+            Check "$file says what it is" ($info.ProductName.Trim() -eq "FetchCord")
+            Check "$file says its version" ($info.FileVersion.Trim() -eq $version -and $info.ProductVersion.Trim() -eq $version)
+            Check "$file has its version as numbers" ($info.FileVersionRaw -eq $numbers -and $info.ProductVersionRaw -eq $numbers)
           }
 
           # As after an update: the list names an older version until it runs.
