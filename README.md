@@ -232,7 +232,7 @@ decide about each version yourself.
 The downloads are not signed yet. For Windows, the project is applying to the [SignPath Foundation](https://signpath.org). Once it is accepted, this applies: free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org).
 
 - **What is signed:** the Windows programs and their installer, and only files that GitHub Actions built from this repository for a version tag.
-- **Committers and reviewers:** [BlivionIaG](https://github.com/BlivionIaG), [luni-moon](https://github.com/luni-moon), [MrPotatoBobx](https://github.com/MrPotatoBobx) and [nyannoying1337](https://github.com/nyannoying1337). Every change to `master` goes through a pull request that one of them approves.
+- **Committers and reviewers:** [BlivionIaG](https://github.com/BlivionIaG), [luni-moon](https://github.com/luni-moon), [MrPotatoBobx](https://github.com/MrPotatoBobx) and [nyannoying1337](https://github.com/nyannoying1337). Every change to `master` goes through a pull request. One of them approves it, except that the two approvers below may merge their own.
 - **Approvers:** [BlivionIaG](https://github.com/BlivionIaG) and [nyannoying1337](https://github.com/nyannoying1337). Only they can create version tags, and one of them approves each signature by hand.
 - **Privacy:** [PRIVACY.md](PRIVACY.md) lists everything FetchCord sends, to whom, and how to turn it off.
 
