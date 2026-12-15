@@ -315,7 +315,7 @@ function changed() { say("Unsaved changes", "dirty"); clearTimeout(timer); timer
 
 // What the server expects: the same shape as the config file.
 function payload() {
-  return { client_id: cfg.client_id || null, icon_base_url: cfg.icon_base_url || null, specs_url: cfg.specs_url || null, specs_name: cfg.specs_name || null, specs_main: cfg.specs_main, specs_hide: cfg.specs_hide, specs_compare: cfg.specs_compare, check_updates: cfg.check_updates, install_updates: cfg.install_updates, pause_for_games: cfg.pause_for_games, pause_when: cfg.pause_when, update_database: cfg.update_database, legacy_apps: cfg.legacy_apps,
+  return { client_id: cfg.client_id || null, icon_base_url: cfg.icon_base_url || null, specs_url: cfg.specs_url || null, specs_name: cfg.specs_name || null, specs_main: cfg.specs_main, specs_hide: cfg.specs_hide, specs_compare: cfg.specs_compare, several_computers: cfg.several_computers, check_updates: cfg.check_updates, install_updates: cfg.install_updates, pause_for_games: cfg.pause_for_games, pause_when: cfg.pause_when, update_database: cfg.update_database, legacy_apps: cfg.legacy_apps,
     fastfetch: cfg.fastfetch, fields: cfg.fields, pick: cfg.pick, button: cfg.button,
     cycle: cfg.cycle.map(c => ({ details: c.details || null, state: c.state || null, large: c.large || null,
       small: c.small || null, seconds: Number(c.seconds) || 0 })) };
@@ -602,6 +602,10 @@ function pageConnection() {
       share.available && share.state === "linked" && item("Allow comparisons", "Lets /specs-compare put this computer next to someone else's in one message. It happens only after the person asked presses Compare in Discord. For that one message, the rows above pass through the service, which keeps nothing.",
         h("span", { className: "switch" }, h("input", { type: "checkbox", checked: cfg.specs_compare, "aria-label": "Allow comparisons with /specs-compare",
           onchange: e => { cfg.specs_compare = e.target.checked; changed(); } }), h("i"))),
+      share.available && share.state === "linked" && item("With several computers", "What your profile shows while FetchCord runs on other computers linked to your account. They only tell each other whose turn it is; no hardware details are sent for this.",
+        h("select", { "aria-label": "With several computers", onchange: e => { cfg.several_computers = e.target.value; changed(); } },
+          [["turns", "Take turns"], ["only", "Only this computer"], ["always", "Ignore the others"]].map(([value, label]) =>
+            h("option", { value, selected: cfg.several_computers === value }, label)))),
       state.games_detected && item("Pause for games", "Clear the presence while a game started through Steam is running, so your profile shows the game. Games from other launchers are not detected.",
         h("span", { className: "switch" }, h("input", { type: "checkbox", checked: cfg.pause_for_games, "aria-label": "Pause the presence while a Steam game runs",
           onchange: e => { cfg.pause_for_games = e.target.checked; changed(); } }), h("i"))),
@@ -703,7 +707,7 @@ async function start() {
   $("save-key").textContent = /Mac/.test(navigator.platform) ? "⌘S" : "Ctrl S";
   state = await api("/api/state");
   const c = state.config;
-  cfg = { client_id: c.client_id || "", icon_base_url: c.icon_base_url || "", specs_url: c.specs_url || "", specs_name: c.specs_name || "", specs_main: !!c.specs_main, specs_hide: c.specs_hide || [], specs_compare: c.specs_compare !== false, check_updates: c.check_updates !== false, install_updates: c.install_updates !== false, pause_for_games: !!c.pause_for_games, pause_when: [...(c.pause_when || [])], update_database: c.update_database, legacy_apps: c.legacy_apps, fastfetch: c.fastfetch,
+  cfg = { client_id: c.client_id || "", icon_base_url: c.icon_base_url || "", specs_url: c.specs_url || "", specs_name: c.specs_name || "", specs_main: !!c.specs_main, specs_hide: c.specs_hide || [], specs_compare: c.specs_compare !== false, several_computers: c.several_computers || "turns", check_updates: c.check_updates !== false, install_updates: c.install_updates !== false, pause_for_games: !!c.pause_for_games, pause_when: [...(c.pause_when || [])], update_database: c.update_database, legacy_apps: c.legacy_apps, fastfetch: c.fastfetch,
     fields: { ...c.fields }, pick: Object.fromEntries(Object.entries(c.pick || {}).map(([k, v]) => [k, [...v]])), button: (c.button || []).map(b => ({ ...b })), cycle: c.cycle.map(x => ({ ...x })) };
   $("file").textContent = state.exists ? state.path : `${state.path} (created when you save)`;
   $("save").onclick = save;

@@ -5,12 +5,14 @@ mod presence;
 mod games;
 mod share;
 mod tray;
+mod turns;
 mod ui;
 mod update;
 mod upgrade;
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::sync::Arc;
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
@@ -351,10 +353,15 @@ fn run_presence(
     may_update: bool,
 ) -> Result<(), String> {
     let mut updater = update::Updater::default();
+    let turns = Arc::new(turns::Turns::default());
     // Answers /specs for as long as we run; idle unless this computer is linked.
     if let Some(path) = config_path.clone().or_else(config::default_path) {
         if let Ok(database) = Database::from_json(EMBEDDED_INDEX) {
-            std::thread::spawn(move || share::listen(path, database, snapshot));
+            if config.specs_base().is_some() && share::linked(&path) {
+                turns.expect();
+            }
+            let turns = Arc::clone(&turns);
+            std::thread::spawn(move || share::listen(path, database, &turns, snapshot));
         }
     }
     // The connection is tied to one Discord application; cycles that use a
@@ -399,6 +406,7 @@ fn run_presence(
                 // Dropping the connection clears the presence, leaving the
                 // profile to the program the user named.
                 connection = None;
+                turns.out();
                 if paused_for_process.as_deref() != Some(name) {
                     eprintln!("Pausing: {name} is running.");
                     paused_for_process = Some(name.to_owned());
@@ -422,11 +430,29 @@ fn run_presence(
         if plan.cycles.is_empty() {
             // Stay alive: the settings page may be about to fix this.
             connection = None;
+            turns.out();
             sleep(RETRY);
             continue;
         }
 
+        let alone = config.several_computers == config::Several::Always;
+        let only = config.several_computers == config::Several::Only;
+        if alone {
+            turns.out();
+        } else {
+            turns.follow(only);
+        }
+        // Another computer's turn: leave the profile to it.
+        if !turns.mine() {
+            connection = None;
+            turns.wait(RETRY);
+            continue;
+        }
+
         for cycle in &plan.cycles {
+            if !turns.mine() {
+                break;
+            }
             if config.pause_for_games && games::running() {
                 // Dropping the connection clears the presence, leaving the
                 // profile to the game. Look again shortly.
@@ -434,6 +460,7 @@ fn run_presence(
                     eprintln!("a game is running; the presence is paused until it ends");
                 }
                 paused_for_game = true;
+                turns.out();
                 sleep(RETRY);
                 break;
             }
@@ -454,6 +481,7 @@ fn run_presence(
                         connection = Some((cycle.client_id.clone(), client));
                     }
                     Err(rpc::Error::NotRunning) => {
+                        turns.out();
                         if !waiting_for_discord {
                             eprintln!("Discord is not running; waiting for it");
                             waiting_for_discord = true;
@@ -462,6 +490,7 @@ fn run_presence(
                         continue;
                     }
                     Err(e) => {
+                        turns.out();
                         eprintln!("cycle {}: could not connect: {e}", cycle.number);
                         sleep(RETRY);
                         continue;
@@ -469,9 +498,16 @@ fn run_presence(
                 }
             }
 
+            // Only a computer that can show its cards takes part.
+            if !alone {
+                turns.ready(only);
+                if !turns.mine() {
+                    break;
+                }
+            }
             let (_, client) = connection.as_mut().expect("connected above");
             match client.set_activity(Some(&cycle.activity)) {
-                Ok(_) => sleep(Duration::from_secs(cycle.seconds)),
+                Ok(_) => turns.rest(Duration::from_secs(cycle.seconds)),
                 // Discord refused this activity; the connection is still good.
                 Err(e @ rpc::Error::Discord { .. }) => {
                     eprintln!("cycle {}: {e}", cycle.number);
@@ -481,10 +517,12 @@ fn run_presence(
                 Err(e) => {
                     eprintln!("lost the connection to Discord: {e}");
                     connection = None;
+                    turns.out();
                     sleep(RETRY);
                 }
             }
         }
+        turns.done();
     }
 }
 

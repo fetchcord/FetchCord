@@ -70,6 +70,39 @@ export function deliver(pending, text) {
   if (card && typeof card.id === "string") pending.get(card.id)?.(card);
 }
 
+/* ---------- taking turns with the presence ---------- */
+
+// Several computers of one account would all show their cards at once. The
+// ones that want to share say "ready"; one of them has the turn and shows
+// its cards once through, says "done", and the next one goes on. What is
+// kept for this is a few words on the open connection itself: `turn` (null,
+// "waiting" or "showing") and `only`. No cards pass through here.
+//
+// Nothing here runs on a clock. Waiting computers repeat "ready" every so
+// often, and that is when one that fell asleep during its turn loses it.
+
+/** Who has the turn after something changed. `computers` are those heard
+ * from recently, as `{ name, since, turn, only }`; `done` is the one that
+ * just finished. Null when nobody is ready. */
+export function nextTurn(computers, done = null) {
+  const ready = computers.filter(c => c.turn).sort((a, b) => a.since - b.since || a.name.localeCompare(b.name));
+  // A computer set to be the only one shown goes before all others.
+  const only = ready.filter(c => c.only).at(-1);
+  if (only) return only;
+  const showing = ready.find(c => c.turn === "showing");
+  if (showing && showing.name !== done?.name) return showing;
+  if (!done) return ready[0] ?? null;
+  return ready.find(c => c.since > done.since || (c.since === done.since && c.name.localeCompare(done.name) > 0)) ?? ready[0] ?? null;
+}
+
+/** What a computer says about its turn, or null if this is something else. */
+export function turnWord(text) {
+  let message;
+  try { message = JSON.parse(text); } catch { return null; }
+  const turn = message?.turn;
+  return ["ready", "done", "out"].includes(turn?.state) ? { state: turn.state, only: turn.only === true } : null;
+}
+
 export class Live {
   constructor(ctx) {
     this.ctx = ctx;
@@ -87,6 +120,30 @@ export class Live {
   computers() {
     const now = Date.now();
     return this.connections().filter(c => awake(this.ctx.getWebSocketAutoResponseTimestamp(c.socket)?.getTime(), c.since, now));
+  }
+
+  /** Settle whose turn it is and tell the computers it concerns. `from` is
+   * the one that spoke and always gets an answer. */
+  settle(from = null, done = null, gone = null) {
+    const all = this.connections().filter(c => c.socket !== gone);
+    const here = this.computers().filter(c => c.socket !== gone);
+    const next = nextTurn(here, done);
+    const others = here.filter(c => c.turn).length > 1;
+    for (const c of all.filter(c => c.turn)) {
+      const turn = c.socket === next?.socket ? "showing" : "waiting";
+      const { name, main, since, only } = c;
+      if (turn !== c.turn) c.socket.serializeAttachment({ name, main, since, only, turn });
+      if (turn === c.turn && c.socket !== from) continue;
+      try { c.send(JSON.stringify({ turn: { yours: turn === "showing", others } })); } catch { /* it is gone; the next "ready" moves on */ }
+    }
+  }
+
+  turn(socket, { state, only }) {
+    const { name, main, since, turn } = socket.deserializeAttachment();
+    const now = state === "out" ? null : turn ?? "waiting";
+    socket.serializeAttachment({ name, main, since, only, turn: now });
+    // Only the computer whose turn it is can end it.
+    this.settle(socket, state === "done" && turn === "showing" ? { name, since } : null);
   }
 
   async fetch(request) {
@@ -110,7 +167,17 @@ export class Live {
     return new Response(null, { status: 101, webSocket: pair[0] });
   }
 
-  webSocketMessage(socket, message) { if (typeof message === "string") deliver(this.pending, message); }
-  webSocketClose(socket, code) { try { socket.close(code === 1005 ? 1000 : code); } catch { /* already closed */ } }
-  webSocketError(socket) { try { socket.close(1011); } catch { /* already closed */ } }
+  webSocketMessage(socket, message) {
+    if (typeof message !== "string") return;
+    const word = turnWord(message);
+    if (word) this.turn(socket, word); else deliver(this.pending, message);
+  }
+  webSocketClose(socket, code) {
+    try { socket.close(code === 1005 ? 1000 : code); } catch { /* already closed */ }
+    this.settle(null, null, socket);
+  }
+  webSocketError(socket) {
+    try { socket.close(1011); } catch { /* already closed */ }
+    this.settle(null, null, socket);
+  }
 }

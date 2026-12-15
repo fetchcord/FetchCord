@@ -26,6 +26,16 @@ The first two take an optional `computer`, filled in from the computers that are
 running right now. Without it, the computer marked **Default computer** in
 FetchCord answers, or else the one that connected last.
 
+## Taking turns
+
+Computers linked to the same account take turns with the presence. Each says
+`{"turn": {"state": "ready"}}` when it has cards to show, `"done"` when it
+has shown them once and `"out"` when it stops; the service answers
+`{"turn": {"yours": true}}` or `false`. Whose turn it is is kept on the open
+connection, and no cards are sent. A computer that has been silent for 100
+seconds loses its turn as soon as a waiting one speaks up, which each does
+every 30 seconds. FetchCord versions from before this hear nothing of it.
+
 ## How it knows whose FetchCord is whose
 
 Linking asks the user for approval once, in a popup inside their Discord
