@@ -10,6 +10,6 @@ NestedInstallerFiles:
 Installers:
 - Architecture: x64
   InstallerUrl: https://github.com/fetchcord/FetchCord/releases/download/v4.0.0/fetchcord-v4.0.0-x86_64-pc-windows-msvc.zip
-  InstallerSha256: 0000000000000000000000000000000000000000000000000000000000000000
+  InstallerSha256: 25CB9B6F3A7CF4395E11581F3F109B9B76E480A35E26BA54FEEBAF61C1058592
 ManifestType: installer
 ManifestVersion: 1.6.0

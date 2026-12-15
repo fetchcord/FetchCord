@@ -8,8 +8,7 @@ name: Publish database
 # One-time setup: repository Settings > Pages > Source: "GitHub Actions".
 on:
   push:
-    # rust-rewrite goes once FetchCord 4 is merged.
-    branches: [master, rust-rewrite]
+    branches: [master]
     paths: ["db/**", "crates/db/**", ".github/workflows/database.yml"]
   workflow_dispatch:
 

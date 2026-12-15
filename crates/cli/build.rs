@@ -36,4 +36,24 @@ fn main() {
     }
     icons.push_str("];\n");
     std::fs::write(out.join("icons.rs"), icons).unwrap();
+
+    describe_for_windows();
 }
+
+/// What Explorer, Task Manager and a signature say about the programs.
+#[cfg(windows)]
+fn describe_for_windows() {
+    let icon = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packaging/fetchcord.ico");
+    println!("cargo::rerun-if-changed={}", icon.display());
+    winresource::WindowsResource::new()
+        .set_icon(icon.to_str().unwrap())
+        .set("ProductName", "FetchCord")
+        .set("FileDescription", "FetchCord")
+        .set("CompanyName", "FetchCord")
+        .set("LegalCopyright", "MIT License")
+        .compile()
+        .unwrap();
+}
+
+#[cfg(not(windows))]
+fn describe_for_windows() {}
