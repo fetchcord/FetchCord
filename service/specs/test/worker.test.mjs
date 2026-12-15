@@ -117,18 +117,22 @@ test("comparing asks the other person first, and only their yes posts both compu
 
   // A yes collects both cards and puts them into the message that asked.
   let patched;
-  globalThis.fetch = async (url, init) => { patched = { url: String(url), body: JSON.parse(init.body) }; return Response.json({}); };
+  const list = { generic: { os: "icons/generic/os.png?v=1" }, categories: { os: [] } };
+  globalThis.fetch = async (url, init) => {
+    if (String(url) === "https://nyannoying1337.github.io/rigcord/index.json") return Response.json(list);
+    patched = { url: String(url), body: JSON.parse(init.body) };
+    return Response.json({});
+  };
   const accepted = await (await press(NOVA, yes)).json();
   assert.equal(accepted.type, 7);
   await Promise.all(background);
   assert.match(patched.url, /\/webhooks\/123456789012345678\/button-token\/messages\/@original$/);
-  const embed = patched.body.embeds[0];
-  assert.equal(embed.title, "Desktop and Laptop");
-  assert.deepEqual(embed.fields, [
-    { name: "Processor", value: "<@424242424242424242>: i5-13600K\n<@515151515151515151>: Ryzen 7" },
-    { name: "Drives", value: "<@424242424242424242>:\n`/`  1 / 2\n`/mnt/games`  2 / 4\n<@515151515151515151>: not shown" },
-    { name: "Battery", value: "<@424242424242424242>: not shown\n<@515151515151515151>: 80%" },
-  ]);
+  // The newer layout is refused unless the older parts are emptied.
+  assert.deepEqual([patched.body.content, patched.body.embeds, patched.body.flags], [null, [], 32768]);
+  const [desktop, , laptop] = patched.body.components[0].components;
+  assert.equal(desktop.components[0].content, "### Desktop\n<@424242424242424242>\n**i5-13600K**");
+  assert.equal(laptop.components[0].content, "### Laptop\n<@515151515151515151>\n**Ryzen 7**");
+  assert.equal(laptop.accessory.media.url, "https://nyannoying1337.github.io/rigcord/icons/generic/os.png?v=1");
   assert.deepEqual(patched.body.allowed_mentions, { parse: [] });
 });
 
@@ -153,25 +157,52 @@ test("comparing says plainly when it cannot happen", async () => {
 
 test("a comparison ends with a verdict on what both computers show", () => {
   const card = rows => ({ title: "Desktop", fields: Object.entries(rows).map(([name, value]) => ({ name, value })) });
-  const verdict = (a, b) => sideBySide("1", card(a), "2", card(b)).fields.find(f => f.name === "Verdict")?.value;
+  const verdict = (a, b) => sideBySide("1", card(a), "2", card(b))[0].components
+    .map(part => part.content ?? "").find(text => text.startsWith("### Verdict\n"))?.slice(12);
   const big = { Memory: "8.9 GiB / 62.5 GiB · swap 0.0 GiB / 62.5 GiB", Storage: "1.20 TiB / 2.00 TiB", Uptime: "43d 2h", Installed: "412 days ago" };
   const small = { Memory: "8.9 GiB / 31.2 GiB", Storage: "100.0 GiB / 931.0 GiB", Uptime: "12m", Installed: "1 day ago" };
-  const swept = ["More memory: <@2>, 62.5 GiB to 31.2 GiB.", "More storage: <@2>, 2.00 TiB to 931.0 GiB.",
-    "Longest without a reboot: <@2>, 43d 2h to 12m. Please reboot.",
-    "Longest without reinstalling: <@2>, 412 days to 1 day. The other one just moved in.", "A clean sweep for <@2>."];
-  assert.equal(verdict(small, big), swept.join("\n"));
+  assert.equal(verdict(small, big), ["🧠 Most memory: <@2>", "💾 Most storage: <@2>", "⏰ Longest without a reboot: <@2>",
+    "🏠 Longest without reinstalling: <@2>", "🏆 A clean sweep for <@2>!", "-# 43 days without a reboot? Please reboot."].join("\n"));
 
-  // Nearly the same is a tie; a row only one of them shows is not judged.
-  assert.equal(verdict({ Memory: "1.0 GiB / 31.2 GiB", Uptime: "4h 12m" }, { Memory: "2.0 GiB / 31.1 GiB" }), "More memory: a tie");
+  // Two 64 GB computers are a tie although one keeps some of it for itself;
+  // a row only one of them shows is not judged.
+  assert.equal(verdict({ Memory: "6.8 GiB / 62.5 GiB", Uptime: "4h 12m" }, { Memory: "55.8 GiB / 64.0 GiB" }), "🧠 Most memory: a tie");
+  assert.equal(verdict({ Memory: "1.0 GiB / 31.2 GiB", Uptime: "1h 1m" }, { Memory: "2.0 GiB / 62.5 GiB", Uptime: "3h 1m" }),
+    "🧠 Most memory: <@2>\n⏰ Longest without a reboot: <@2>");
   assert.equal(verdict({ Memory: "plenty" }, { Memory: "/ 99999999 GiB" }), undefined);
   assert.equal(verdict({ Uptime: "@everyone 3d" }, { Uptime: "1h 1m" }), undefined);
 });
 
-test("a comparison card survives odd input from a computer", () => {
-  const embed = sideBySide("1", { title: 7, fields: "no" }, "2", { fields: [{ name: "x".repeat(99), value: "y".repeat(2000) }, { name: "", value: "z" }, null] });
-  assert.equal(embed.title, "Computer and Computer");
-  assert.equal(embed.fields.length, 1);
-  assert.ok(embed.fields[0].name.length <= 40 && embed.fields[0].value.length <= 1024);
+test("a comparison keeps to the hardware and finds the system's logo", () => {
+  const fields = Object.entries({
+    System: "macOS Golden Gate 27.0.1 (26A434) · Darwin 27.0.0",
+    Computer: "MacBook Pro (16-inch, 2024, Three Thunderbolt 5 ports) · Laptop",
+    Processor: "Apple M4 Max · 29% used",
+    Graphics: "Apple M4 Max\nIntel Arc B580\nIntel UHD Graphics 770\nIntel Arc B580: 11% used · 2.3 GiB / 11.9 GiB · 52 °C",
+    Memory: "55.8 GiB / 64.0 GiB · swap 8.0 GiB / 9.0 GiB",
+    Storage: "900.0 GiB / 1.81 TiB",
+    Drives: "`/`  1 / 2", Displays: "MAG 272Q: 2560x1440 @ 240 Hz\n1x1\n2x2\n3x3", Desktop: "Aqua · Quartz Compositor",
+    Battery: "80%", Uptime: "33d 1h", Installed: "542 days ago",
+  }).map(([name, value]) => ({ name, value }));
+  const list = { generic: { os: "icons/generic/os.png" }, categories: { os: [
+    { match: ["\\bmacos\\b"], icon: "icons/os/apple.png" }, { match: ["("], icon: "icons/os/broken.png" },
+    { match: ["\\bmacos golden gate\\b"], icon: "icons/os/golden-gate.png?v=1" }, { match: ["\\bmacos golden gate 27\\b"] } ] } };
+  const [part, , other] = sideBySide("1", { title: "Laptop", fields }, "2", {}, list)[0].components;
+  assert.equal(part.components[0].content, ["### Laptop", "<@1> · macOS Golden Gate 27.0.1 · Aqua", "**Apple M4 Max**",
+    "Intel Arc B580, Intel UHD Graphics 770", "64.0 GiB memory, 1.81 TiB storage", "2560x1440 @ 240 Hz, 1x1, 2 more",
+    "MacBook Pro (16-inch, 2024)", "-# Up 33d 1h · Installed 542 days ago"].join("\n"));
+  assert.equal(part.accessory.media.url, "https://nyannoying1337.github.io/rigcord/icons/os/golden-gate.png?v=1");
+  assert.equal(other.accessory.media.url, "https://nyannoying1337.github.io/rigcord/icons/generic/os.png");
+});
+
+test("a comparison survives odd input from a computer", () => {
+  const rows = ["System", "Computer", "Processor", "Graphics", "Memory", "Storage", "Displays", "Desktop", "Uptime", "Installed"];
+  const long = rows.map(name => ({ name, value: "# " + "y".repeat(2000) }));
+  const [empty, , full] = sideBySide("1", { title: 7, fields: "no" }, "2", { fields: [...long, { name: "", value: "z" }, null] })[0].components;
+  // No icon list: the same text, without a logo.
+  assert.deepEqual(empty, { type: 10, content: "### Computer\n<@1>" });
+  assert.ok(full.content.length < 1900);   // Discord allows 4000 for both together
+  assert.equal(full.content.match(/^#/gm).length, 1);
 });
 
 test("which computer answers", () => {

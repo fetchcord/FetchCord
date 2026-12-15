@@ -19,6 +19,8 @@ export { Live } from "./live.js";
 
 const DISCORD = "https://discord.com/api/v10";
 const EPHEMERAL = 64;
+const LAYOUT = 1 << 15;   // a message made of components: headings, logos, dividers
+const ICONS = "https://nyannoying1337.github.io/rigcord/";
 
 export default {
   async fetch(request, env, ctx) {
@@ -280,74 +282,121 @@ async function post(interaction, asker, other, env) {
     : `The rigcord of <@${id}> did not answer. Comparing needs rigcord 0.4.0 or newer with **Allow comparisons** on.`);
   const body = missing.length
     ? { content: missing.join("\n"), components: [], allowed_mentions: { parse: [] } }
-    : { content: "", components: [], allowed_mentions: { parse: [] }, embeds: [sideBySide(asker, mine.card, other, theirs.card)] };
+    // Discord only takes the newer layout if the older parts are emptied.
+    : { content: null, embeds: [], flags: LAYOUT, allowed_mentions: { parse: [] },
+        components: sideBySide(asker, mine.card, other, theirs.card, await icons()) };
   const sent = await fetch(`${DISCORD}/webhooks/${interaction.application_id}/${interaction.token}/messages/@original`, {
     method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify(body),
   });
   if (!sent.ok) console.error("Discord did not take the comparison:", sent.status);
 }
 
-/** One card from two: each row holds both computers' values. */
-export function sideBySide(first, a, second, b) {
+// The public icon list, the same one every rigcord downloads. The whole list
+// is fetched, so nothing about either computer is in the request. Without
+// it the comparison simply has no logos.
+async function icons() {
+  try {
+    const got = await fetch(`${ICONS}index.json`, { cf: { cacheTtl: 3600 }, signal: AbortSignal.timeout(2000) });
+    return got.ok ? await got.json() : null;
+  } catch { return null; }
+}
+
+/** The logo for a system: the entry whose pattern covers most of its name. */
+function logo(list, system) {
+  let best = { length: 0, icon: list?.generic?.os };
+  for (const entry of list?.categories?.os ?? []) {
+    for (const pattern of entry.icon ? entry.match ?? [] : []) {
+      let found;
+      try { found = new RegExp(pattern, "i").exec(system); } catch { continue; }
+      if (found && found[0].length > best.length) best = { length: found[0].length, icon: entry.icon };
+    }
+  }
+  return typeof best.icon === "string" && /^icons\/[\w./?=-]+$/.test(best.icon) ? ICONS + best.icon : null;
+}
+
+// Values are written by the two computers, so none may start a heading or a
+// quote of its own, and each is kept to one line.
+const plain = value => (value ?? "").split("\n").map(line => line.replace(/^[\s#>*-]+/, "").trim()).filter(Boolean);
+const start = value => plain(value)[0]?.split(" · ")[0] ?? "";
+const joined = (parts, by) => parts.filter(Boolean).join(by).slice(0, 200);
+const several = lines => lines.length > 3 ? [...lines.slice(0, 2), `${lines.length - 2} more`] : lines;
+const capacity = value => /\/ ([\d.]+ [MGT]iB)/.exec(value ?? "")?.[1];
+
+/** One computer: its name, its owner and what is in it. What is only true
+ * this second (load, temperature, battery) and the long tails (kernel, build
+ * number, single drives) are left to /specs. */
+function computer(id, card, rows, list) {
+  const row = name => rows.get(name);
+  const memory = capacity(row("Memory")), storage = capacity(row("Storage"));
+  const lines = [
+    `### ${clean(card.title, 32) || "Computer"}`,
+    joined([`<@${id}>`, start(row("System")).replace(/ \([^()]*\)$/, ""), start(row("Desktop"))], " · "),
+    start(row("Processor")) && `**${start(row("Processor")).slice(0, 120)}**`,
+    // On an Apple chip the graphics are the processor; saying it once is enough.
+    joined(several(plain(row("Graphics")).filter(line => !/\d% used|\d °C|[MGT]iB \/ /.test(line) && line !== start(row("Processor")))), ", "),
+    joined([memory && `${memory} memory`, storage && `${storage} storage`], ", "),
+    joined(several(plain(row("Displays")).map(line => line.replace(/^.*: (?=\d+x\d+)/, ""))), ", "),
+    start(row("Computer")).replace(/, [^,()]* ports\)$/, ")").slice(0, 120),
+  ].filter(Boolean);
+  const since = joined([row("Uptime") && `Up ${start(row("Uptime"))}`, row("Installed") && `Installed ${start(row("Installed"))}`], " · ");
+  if (since) lines.push(`-# ${since}`);
+  const text = { type: 10, content: lines.join("\n") };
+  const url = logo(list, start(row("System")));
+  return url ? { type: 9, components: [text], accessory: { type: 11, media: { url } } } : text;
+}
+
+/** One message from two cards: each computer with its logo, then the verdict. */
+export function sideBySide(first, a, second, b, list = null) {
   const rows = card => new Map((Array.isArray(card.fields) ? card.fields : []).slice(0, 16)
     .map(field => [clean(field?.name, 40), clean(field?.value, 480, true)]).filter(([name, value]) => name && value));
-  const left = rows(a), right = rows(b);
-  const line = (id, value) => value === undefined ? `<@${id}>: not shown`
-    : value.includes("\n") ? `<@${id}>:\n${value}` : `<@${id}>: ${value}`;
-  const fields = [...new Set([...left.keys(), ...right.keys()])].slice(0, 20).map(name => ({
-    name, value: `${line(first, left.get(name))}\n${line(second, right.get(name))}`.slice(0, 1024),
-  }));
+  const left = rows(a), right = rows(b), divider = { type: 14, spacing: 2 };
+  const parts = [computer(first, a, left, list), divider, computer(second, b, right, list)];
   const ruling = verdict(first, left, second, right);
-  if (ruling) fields.push({ name: "Verdict", value: ruling });
-  return {
-    title: `${clean(a.title, 32) || "Computer"} and ${clean(b.title, 32) || "Computer"}`,
-    description: `<@${first}> and <@${second}>`,
-    color: 0x7b86f5, fields, footer: { text: "rigcord" },
-  };
+  if (ruling) parts.push(divider, { type: 10, content: `### Verdict\n${ruling}` });
+  return [{ type: 17, accent_color: 0x7b86f5, components: parts }];
 }
 
 // What the two cards can be judged on: the row, how to read a number out of
-// it, and what having more of it means. Only numbers found this way are
-// repeated, never a computer's own text.
+// it, what having more of it means, and how far apart two values have to be
+// to count. Memory needs the most room: what a system reports leaves out
+// what the hardware keeps, so two 64 GB computers can show 62.5 and 64.0.
 const SIZES = { MiB: 1, GiB: 1024, TiB: 1024 ** 2 };
 function total(value) {   // the second half of "8.9 GiB / 62.5 GiB"
   const match = /\/ (\d{1,6}(?:\.\d{1,2})?) (MiB|GiB|TiB)\b/.exec(value);
-  return match && { amount: match[1] * SIZES[match[2]], text: `${match[1]} ${match[2]}` };
+  return match && match[1] * SIZES[match[2]];
 }
-function awake(value) {   // "3d 4h", "4h 12m", "12m"
+function awake(value) {   // "3d 4h", "4h 12m", "12m", in minutes
   const match = /^(?:(\d{1,5})d)? ?(?:(\d{1,2})h)? ?(?:(\d{1,2})m)?$/.exec(value);
   const [days, hours, minutes] = (match ?? []).slice(1).map(n => Number(n ?? 0));
-  return match && value && { amount: days * 1440 + hours * 60 + minutes, text: match[0], days };
+  return match && value ? days * 1440 + hours * 60 + minutes : null;
 }
 function age(value) {   // "412 days ago"
   const match = /^(\d{1,5}) days? ago$/.exec(value);
-  return match && { amount: Number(match[1]), text: `${match[1]} day${match[1] === "1" ? "" : "s"}` };
+  return match && Number(match[1]);
 }
 const CONTESTS = [
-  ["Memory", total, "More memory"],
-  ["Storage", total, "More storage"],
-  ["Uptime", awake, "Longest without a reboot", winner => winner.days >= 30 ? " Please reboot." : ""],
-  ["Installed", age, "Longest without reinstalling", (winner, loser) => loser.amount < 7 ? " The other one just moved in." : ""],
+  ["Memory", total, "🧠", "Most memory", 0.06],
+  ["Storage", total, "💾", "Most storage", 0.02],
+  ["Uptime", awake, "⏰", "Longest without a reboot", 0.02],
+  ["Installed", age, "🏠", "Longest without reinstalling", 0.02],
 ];
 
-/** The closing line of a comparison. A row that either computer leaves out
- * is not judged, and differences too small to matter are a tie. */
+/** The closing lines of a comparison: who wins what. A row that either
+ * computer leaves out is not judged. */
 function verdict(first, left, second, right) {
-  const lines = [], wins = { [first]: 0, [second]: 0 };
-  for (const [row, read, title, remark] of CONTESTS) {
+  const lines = [], winners = [];
+  let remark = "";
+  for (const [row, read, emoji, title, margin] of CONTESTS) {
     const a = read(left.get(row) ?? ""), b = read(right.get(row) ?? "");
-    if (!a || !b) continue;
-    if (Math.abs(a.amount - b.amount) <= Math.max(a.amount, b.amount) * 0.02) {
-      lines.push(`${title}: a tie`);
-      continue;
-    }
-    const [id, winner, loser] = a.amount > b.amount ? [first, a, b] : [second, b, a];
-    wins[id]++;
-    lines.push(`${title}: <@${id}>, ${winner.text} to ${loser.text}.${remark?.(winner, loser) ?? ""}`);
+    if (a === null || b === null) continue;
+    const winner = Math.abs(a - b) <= Math.max(a, b) * margin ? null : a > b ? first : second;
+    winners.push(winner);
+    lines.push(`${emoji} ${title}: ${winner ? `<@${winner}>` : "a tie"}`);
+    const days = Math.floor(Math.max(a, b) / 1440);
+    if (row === "Uptime" && days >= 30) remark = `\n-# ${days} days without a reboot? Please reboot.`;
   }
-  const sweep = lines.length >= 3 && [first, second].find(id => wins[id] === lines.length);
-  if (sweep) lines.push(`A clean sweep for <@${sweep}>.`);
-  return lines.join("\n");
+  if (winners.length >= 3 && winners[0] && winners.every(id => id === winners[0])) lines.push(`🏆 A clean sweep for <@${winners[0]}>!`);
+  return lines.length ? lines.join("\n") + remark : "";
 }
 
 /* ---------- home page ---------- */
