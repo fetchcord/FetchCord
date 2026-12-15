@@ -1,0 +1,4 @@
+name = "Garuda Linux"
+match = ['\bgaruda\b']
+icon = "garudalinux.png"
+app_id = "820649067695833118"

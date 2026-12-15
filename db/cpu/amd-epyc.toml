@@ -1,0 +1,3 @@
+name = "AMD EPYC"
+match = ['\bepyc\b']
+icon = "amd.png"

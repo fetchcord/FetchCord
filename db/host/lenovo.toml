@@ -1,0 +1,4 @@
+name = "Lenovo"
+match = ['\blenovo\b', '\bthinkbook\b', '\bideapad\b', '\blegion\b', '\bthinkcentre\b']
+icon = "lenovo.png"
+app_id = "744326223412461630"

@@ -1,0 +1,2 @@
+name = "LXQt"
+match = ['\blxqt\b']

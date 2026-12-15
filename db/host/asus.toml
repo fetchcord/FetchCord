@@ -1,0 +1,4 @@
+name = "ASUS"
+match = ['\basus', '\brog\b', '\brepublic of gamers\b']
+icon = "asus.png"
+app_id = "743936082780880928"

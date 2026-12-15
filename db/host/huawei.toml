@@ -1,0 +1,3 @@
+name = "Huawei"
+match = ['\bhuawei\b', '\bmatebook\b']
+icon = "huawei.png"

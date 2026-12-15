@@ -1,0 +1,3 @@
+name = "Hyprland"
+match = ['\bhyprland\b']
+icon = "hyprland.png"

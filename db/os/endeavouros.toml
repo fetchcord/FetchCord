@@ -1,0 +1,4 @@
+name = "EndeavourOS"
+match = ['\bendeavour ?os\b']
+icon = "endeavouros.png"
+app_id = "740809641545564170"

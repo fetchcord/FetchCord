@@ -1,0 +1,4 @@
+name = "AMD Ryzen 3"
+match = ['ryzen 3\b']
+icon = "amd.png"
+app_id = "741153175779803146"

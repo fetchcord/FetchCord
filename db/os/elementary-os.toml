@@ -1,0 +1,4 @@
+name = "elementary OS"
+match = ['elementary']
+icon = "elementary.png"
+app_id = "877994542912114718"

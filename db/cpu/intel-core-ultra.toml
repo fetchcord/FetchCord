@@ -1,0 +1,4 @@
+name = "Intel Core Ultra"
+match = ['\bcore.{0,8}\bultra\b']
+icon = "intel.png"
+priority = 1

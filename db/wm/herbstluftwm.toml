@@ -1,0 +1,2 @@
+name = "herbstluftwm"
+match = ['\bherbstluftwm\b']

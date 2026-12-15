@@ -1,0 +1,3 @@
+name = "OPPO"
+match = ['\boppo\b']
+icon = "oppo.png"

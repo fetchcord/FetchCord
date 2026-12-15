@@ -1,0 +1,3 @@
+name = "ChromeOS"
+match = ['\bchrom(e|ium) ?os\b']
+icon = "googlechrome.png"

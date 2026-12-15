@@ -1,0 +1,4 @@
+name = "Intel Core i9"
+match = ['core.*\bi9\b', '\bi9-\d']
+icon = "intel.png"
+app_id = "741100622040006719"

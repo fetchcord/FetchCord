@@ -1,0 +1,4 @@
+name = "ASUS TUF"
+match = ['\btuf\b']
+app_id = "744330890343219262"
+priority = 1

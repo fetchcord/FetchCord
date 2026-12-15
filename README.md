@@ -1,303 +1,241 @@
-<h1 align="center">FetchCord</h1>
+# rigcord
 
-<p align="center">
-  Display your system information as Discord Rich Presence.
-</p>
+Show your system information as Discord Rich Presence: distro, CPU, GPU, memory, mainboard, terminal and more, rotating as a set of cards with matching logos.
 
-<p align="center">
-  <a href="https://github.com/fetchcord/FetchCord">
-    <img alt="Linux, macOS, and Windows" src="https://img.shields.io/badge/Compatible-macOS%20%2F%20Linux%20%2F%20Windows-brightgreen?style=for-the-badge&logo=checkmarx&logoColor=white">
-  </a>
-  <a href="https://www.python.org/downloads/">
-    <img alt="Python 3.12+" src="https://img.shields.io/badge/python-3.12%2B-blue.svg?style=for-the-badge&logo=python&logoColor=white">
-  </a>
-  <a href="https://discord.gg/P4h9kdV">
-    <img alt="Discord" src="https://img.shields.io/discord/742068289278312549?label=Discord&logo=discord&logoColor=white&style=for-the-badge">
-  </a>
-  <a href="LICENSE">
-    <img alt="MIT License" src="https://img.shields.io/badge/license-MIT-lightgrey?style=for-the-badge">
-  </a>
-</p>
+![The settings page: the cards in rotation on the left, a live preview of the Discord profile on the right](docs/settings.png)
 
-<p align="center">
-  <img src="Examples/ubuntu.png" alt="FetchCord showing Ubuntu as Discord Rich Presence">
-</p>
+A from-scratch rewrite in Rust of the idea behind the original [FetchCord](https://github.com/fetchcord/FetchCord). It is a single binary for Linux, Windows and macOS, and adding a new distro or piece of hardware is one small file and one image.
 
-FetchCord 3 reads system info (primarily through [fastfetch](https://github.com/fastfetch-cli/fastfetch)), then cycles it through Discord Rich Presence: OS and kernel, CPU/GPU/memory, terminal and shell, then host and display.
+- **Rich Presence** that rotates through cards you arrange in a settings page, with a live preview.
+- **`/specs` in Discord** posts the whole computer on request: every drive, GPU and display.
+- **Runs in the background** with a tray icon, and can start at login.
+- **Private by design**: no accounts, no telemetry, nothing stored on a server. See [PRIVACY.md](PRIVACY.md).
 
-Discord's desktop client must be running. FetchCord talks to it over local RPC; there is no bot to invite.
-
-## Table of contents
-
-- [What's new in 3.0.0](#whats-new-in-300)
-- [Features](#features)
-- [Requirements](#requirements)
-- [Installing](#installing)
-  - [Linux](#linux)
-  - [macOS](#macos)
-  - [Windows](#windows)
-- [Running](#running)
-- [Configuration](#configuration)
-- [Arguments](#arguments)
-- [Updating the icon database](#updating-the-icon-database)
-- [Development](#development)
-- [Examples](#examples)
-- [Website](#website)
-- [License](#license)
-
-## What's new in 3.0.0
-
-FetchCord was rewritten around fastfetch and a smaller Python package.
-
-**Breaking**
-
-- Python **3.12+** is required.
-- **fastfetch** replaces neofetch on Linux and macOS.
-- The old `computer/` package and the Qt GUI are gone.
-
-**Also new**
-
-- Modular layout: config, fetch providers, presence cycles, and a JSON icon database.
-- `pyproject.toml` packaging, type hints, and a pytest suite (plus a real fastfetch CI smoke job).
-- Windows can run without fastfetch; PowerShell/native fallbacks fill the gaps.
-
-## Features
-
-- OS / distro detection on Linux, macOS, and Windows
-- Kernel and package count
-- CPU, GPU, and memory, rotated with the other cycles
-- Terminal, shell, and font
-- Motherboard / host and display resolution
-- Laptop vs desktop icon
-- User systemd unit on Linux
-- `--update` refreshes the distro/CPU/GPU/motherboard icon maps from this repo
-- Uptime as Discord's elapsed timer (time since boot)
-
-If an OS, CPU, GPU, terminal, or board has no matching icon, FetchCord still runs and falls back to a generic image. Open a [hardware / distro request](https://github.com/fetchcord/FetchCord/issues/new/choose) to add one.
-
-## Requirements
-
-| | Linux | macOS | Windows |
-| --- | --- | --- | --- |
-| Python | 3.12+ | 3.12+ | 3.12+ |
-| fastfetch | required | required | optional |
-| Discord desktop | required | required | required |
-
-On Debian/Ubuntu 24.04+, distro `pip` is externally managed. Use [pipx](https://pipx.pypa.io/) or a virtualenv, not `sudo pip`.
+Linux is where it is developed and used daily. On macOS the background app, linking and `/specs` have been tried by hand on an Apple silicon MacBook. Windows builds pass the automated tests on every change, but the newest features have had little use there yet.
 
 ## Installing
 
-**Do not `pip install fetchcord` from PyPI for 3.0.** PyPI still publishes **2.7.7** (neofetch, Python 3.6+). 3.0.0 is not on PyPI yet. Install from this GitHub repository until a `v3.0.0` tag is published there.
+Download the app for your system from the [releases page](https://github.com/nyannoying1337/rigcord/releases/latest); the table under [Running it as a background app](#running-it-as-a-background-app) says which file.
 
-The same applies to most distro packages: they still track 2.x unless noted otherwise.
-
-### Linux
-
-Install Python 3.12+ and fastfetch, then:
+Or, with a [Rust toolchain](https://rustup.rs) installed, on Linux, macOS or Windows:
 
 ```bash
-pipx install "git+https://github.com/fetchcord/FetchCord.git"
-# or, in a virtualenv:
-pip install "git+https://github.com/fetchcord/FetchCord.git"
+cargo install --git https://github.com/nyannoying1337/rigcord rigcord
 ```
 
-That tracks **master** (FetchCord 3). For the development branch:
-
-```bash
-pipx install "git+https://github.com/fetchcord/FetchCord.git@testing"
-```
-
-Uninstall with `pipx uninstall fetchcord` or `pip uninstall fetchcord`.
-
-**AUR** ([fetchcord](https://aur.archlinux.org/packages/fetchcord/), [fetchcord-testing](https://aur.archlinux.org/packages/fetchcord-testing/)) still packages FetchCord 2.x / neofetch. Prefer pipx from this repo until those packages are updated for 3.0.
-
-**Snap** is not a 3.0 install path. The store listing is gone, and the in-tree `snapcraft.yaml` is unmaintained.
-
-**From a clone**
-
-```bash
-git clone https://github.com/fetchcord/FetchCord.git
-cd FetchCord
-pipx install .
-```
-
-### macOS
-
-**Requirements: Python 3.12+ and fastfetch.**
-
-Homebrew is the easiest way to get fastfetch. The live tap may still bottle 2.7.7; until a `v3.0.0` tag fills `url`/`sha256` on the formula, install HEAD:
-
-```bash
-brew tap fetchcord/fetchcord
-brew install --HEAD fetchcord
-```
-
-That pulls `fastfetch` and Python 3.12. To build the formula from this repo:
-
-```bash
-brew install --HEAD --build-from-source ./Formula/fetchcord.rb
-```
-
-**Via pipx** (same as Linux; 3.0 is not on PyPI yet):
-
-```bash
-pipx install "git+https://github.com/fetchcord/FetchCord.git"
-```
-
-Uninstall with `brew uninstall fetchcord`, or `pipx uninstall fetchcord` / `pip uninstall fetchcord` if you installed with pip.
-
-### Windows
-
-**Requirements: Python 3.12+.** fastfetch is optional.
-
-```bat
-py -3.12 -m pip install "git+https://github.com/fetchcord/FetchCord.git"
-```
-
-Standalone `FetchCord.exe` builds are attached to GitHub Releases when a `v3.x` tag is published. There is no `v3.0.0` release asset yet.
+Then `rigcord` runs it, and `rigcord ui` opens the settings page.
 
 ## Running
 
-Start Discord, then:
+Discord's desktop client must be open.
 
 ```bash
-fetchcord
+cargo run -p rigcord               # run until Ctrl+C
+cargo run -p rigcord -- ui         # settings page in your browser
+cargo run -p rigcord -- report     # what was detected, and which logos matched
+cargo run -p rigcord -- --dry-run  # print what would be sent, then exit
+cargo run -p rigcord -- doctor     # check everything it depends on
 ```
 
-If the command is not found, add `~/.local/bin` (Linux/macOS) or your Python `Scripts` directory (Windows) to `PATH`, or run:
+If something does not work, start with `rigcord doctor`. It checks the
+settings file, fastfetch, Discord, the icon address and the `/specs` link,
+and says what to do about each problem. Its output names no account, hostname
+or home folder, so it can go straight into a bug report.
+
+[fastfetch](https://github.com/fastfetch-cli/fastfetch) is used for detection when it is installed. Without it, a built-in fallback covers the basics.
+
+## Running it as a background app
+
+The downloads on the releases page start rigcord as a background app: no
+terminal, no window. Opening it runs the presence and shows the settings page
+in your browser; opening it again brings that page back. It sits in the
+system tray (the menu bar on macOS): click the icon for the settings page,
+right-click it for **Open settings** and **Quit rigcord**. The page itself has
+a **Start at login** switch and a Quit button (under *Discord connection*),
+for desktops without a tray.
+
+| System  | Download                 | Notes |
+| ------- | ------------------------ | ----- |
+| macOS   | `rigcord-…-darwin.dmg`   | Drag rigcord to Applications. It is not signed with an Apple developer certificate, so macOS blocks it the first time: open **System Settings > Privacy & Security** and choose **Open Anyway** (before macOS 15, right-click it and choose **Open**). It has no Dock icon. |
+| Windows | `rigcord-…-msvc.zip`     | Double-click either program: no console window stays open. In a terminal, `rigcord.exe` is the command-line tool. |
+| Linux   | `rigcord-…-x86_64.AppImage` | Make it executable and open it. |
+
+From a terminal the same thing is `rigcord app` (add `--background` to skip
+opening the page). Plain `rigcord` still runs in the foreground until Ctrl+C.
+
+Storage is every built-in drive added up; removable and read-only drives
+and small system partitions are left out unless ticked.
+
+A machine with several GPUs or displays lists each one under *Detected
+values* in the settings page. Tick the ones to show; with none ticked rigcord
+shows every real one and leaves out virtual ones (streaming, remote desktop
+and VR displays). In the config file this is `[pick]`, for example
+`gpu = ["NVIDIA GeForce RTX 4080"]` or `disk = ["C:\\", "D:\\"]`.
+
+On Windows, `{resolution}` lists each active monitor, primary first, with
+its brand and model when available. For example, `Samsung Odyssey G85SB:
+3440x1440 @ 175 Hz`. Identical monitors get numbered labels so you can
+pick them separately. Older resolution-only picks still match every
+monitor running that mode.
+
+Without fastfetch installed, rigcord asks the system itself: on macOS and
+Windows it finds the model, GPU, displays and battery as well as the basics.
+With fastfetch it also knows the terminal, package count and more.
+
+### GPU load, memory and temperature
+
+`{gpu-usage}`, `{gpu-memory}` and `{gpu-temp}` describe the main GPU; the
+**Graphics usage** card uses all three. What exists depends on the maker,
+driver and system. A number the GPU does not report is left out, along with
+the line it is on.
+
+- **With fastfetch**, rigcord shows whatever it reports, on every system.
+- **On Linux**, the kernel fills the gaps: AMD cards report all three
+  without fastfetch. Intel cards have no load figure of their own, so rigcord
+  adds up the GPU time of your programs; the desktop's compositor usually
+  cannot be counted.
+- **For NVIDIA without fastfetch**, `nvidia-smi` is asked instead.
+
+They are only read when a card, `/specs` or the settings page shows them,
+because asking can wake a laptop's sleeping GPU. This has been tried on an
+Intel Arc on Linux and an Apple M5, which has no video memory of its own to
+report; reports from other cards and systems are welcome.
+
+### Install age
+
+`{install-age}` is how long ago the system was installed, such as `412 days`.
+It is the age of the root filesystem on Linux, of the first-run setup on
+macOS, and the oldest install date in the registry on Windows. Restoring a
+disk image or moving to a new drive can make it wrong.
+
+## Answering /specs
+
+Rich Presence has room for two lines. With `/specs`, typing the command in
+Discord posts the whole computer: every drive, GPU and display, read at that
+moment. `/specs-private` shows it only to you.
+
+![A /specs card in Discord with the system's logo, then processor, graphics and memory with their current use, then each drive and each display](docs/specs-card.png)
+
+It is off until you press **Link Discord** in the settings page (under
+*Discord connection*) and approve the request that appears in your Discord
+app. (If Discord is not open, the sign-in opens in your browser instead.)
+From then on, while rigcord runs, it
+answers the command itself. Nothing is stored on any server: no hardware
+details and no account. The card is named after the kind of computer
+("Desktop"), not its hostname, and you can rename it. **Unlink** forgets the
+link on that computer.
+
+**Rows on the card** in the settings page chooses what is posted: untick
+drives, the mainboard or anything else you would rather keep to yourself.
+
+`/specs-compare @someone` puts your computer next to theirs in one message.
+It keeps to the hardware; load, temperatures and single drives stay in `/specs`.
+Both of you need rigcord running and linked. Nothing is read from either
+computer until the person you asked presses **Compare**; they can also
+decline. It ends with a verdict: who has more memory and storage, and who has
+gone longest without a reboot or a reinstall. Rows either of you hides are
+not judged. **Allow comparisons** in the settings page turns comparing
+off altogether.
+
+With rigcord on several computers, the command's `computer` option lists the
+ones running, and **Default computer** decides which answers a plain `/specs`.
+
+The relay service is in [service/specs](service/specs), and
+[PRIVACY.md](PRIVACY.md) says exactly what it sees.
+
+## Staying out of the way
+
+- **Pause for games** (off by default) clears the presence while a game
+  started through Steam is running, so your profile shows the game. It
+  works on Linux and Windows; games from other launchers are not detected.
+- **New versions**: once a day the background app asks GitHub whether a newer
+  release exists, installs it and restarts as the new version. It waits until
+  the settings page has not been used for half an hour. `install_updates =
+  false` makes it only say so in the settings page, and `check_updates =
+  false` stops it from looking. `rigcord update` updates right away.
+
+  This works for the AppImage, the macOS application and the programs from an
+  archive. Copies installed by winget, cargo or a Linux package manager are
+  left to those.
+
+## Starting at login
+
+Install the binary somewhere permanent first, then turn autostart on:
 
 ```bash
-python3 -m fetch_cord
+cargo install --path crates/cli
+rigcord autostart enable
 ```
 
-FetchCord keeps running until you stop it (`Ctrl+C`). It is safe to launch at login with any autostart method you already use.
+`rigcord autostart status` says whether it is on, and `rigcord autostart disable` turns it off. Nothing needs administrator rights: Linux gets a systemd user service (or an autostart entry where there is no systemd user session), macOS a launch agent, and Windows a value in your user's `Run` registry key. If Discord is not open yet, rigcord waits for it.
 
-### systemd user unit (Linux)
+## Setting it up as your own
+
+rigcord needs no setup: it ships with the project's Discord application and icon address built in. Two settings, on the settings page under "Discord connection", let you replace them:
+
+1. A Discord application of your own, from the [developer portal](https://discord.com/developers/applications). Its name is what shows as the activity title.
+2. An icon address of your own: a public https address serving `index.json` and the `icons` folder.
+
+A fork gets the second one automatically. In the repository's settings, set Pages > Source to "GitHub Actions"; every push that touches `db/` then publishes the icons and the compiled `index.json` to `https://<user>.github.io/<repository>/`.
+
+Running copies fetch `index.json` from the icon address when they start and once a day, so a new entry reaches everyone without a new release. Turn that off with `update_database = false`.
+
+## Adding to the database
+
+See [db/README.md](db/README.md). In short:
 
 ```bash
-fetchcord --install
+cargo run -p db --bin dbc -- new os "My Distro"
+cargo run -p db --bin dbc -- check
 ```
 
-That installs `fetchcord.service` into `~/.local/share/systemd/user/` and enables it. Equivalent by hand:
+## Security of database updates
 
-```bash
-mkdir -p ~/.local/share/systemd/user
-cp systemd/fetchcord.service ~/.local/share/systemd/user/
-systemctl --user enable --now fetchcord
-```
+A running copy downloads one file, `index.json`, from the icon address. That download is treated as untrusted:
 
-Extra flags belong in a drop-in, not in the unit from git:
+- It is read into memory, never written to disk and never executed. Nothing else is downloaded.
+- It must be valid JSON in the index format, at most 2 MiB, fetched over https with no redirects. Anything else is refused and the built-in database is used.
+- Every field is checked. Icon addresses must be exactly `icons/<folder>/<file>.png` (or jpg, webp, gif), so they cannot point outside the icons folder or at another site. Ids, names, patterns and application ids have strict shapes and size limits.
 
-```bash
-systemctl --user edit fetchcord
-```
+The worst a tampered index can do is change which logo from the same site appears on a card. Set `update_database = false` to never download it.
 
-```ini
-[Service]
-ExecStart=
-ExecStart=-/usr/bin/env fetchcord --nohost --time 15
-```
+## Security of program updates
 
-`--enable`, `--disable`, `--start`, `--stop`, `--status`, and `--uninstall` wrap the matching `systemctl --user` operations. They are Linux-only.
+An update is a program, so it is held to more:
 
-## Configuration
+- It comes only from this project's GitHub releases, over https. No setting
+  can point it somewhere else. If the project is renamed or moved on GitHub,
+  rigcord follows GitHub's own forwarding to the new place.
+- It must match the SHA-256 checksum published with the release, start on
+  your computer, and report the expected version. Only then is the old copy
+  replaced; if anything fails, the old one stays.
 
-Presence cycles ship in [`fetch_cord/resources/fetchcord_conf.yml`](fetch_cord/resources/fetchcord_conf.yml). There is no separate user config file yet; edit that YAML if you installed from a clone, or override cycles from the CLI.
+The checksum catches a damaged download. It does not protect against someone
+who can publish releases in this repository, since they could publish a
+matching checksum too. Set `install_updates = false` if you would rather
+decide about each version yourself.
 
-Default cycles:
+## Releasing
 
-| Cycle | Hidden by | Large image | Lines |
-| --- | --- | --- | --- |
-| `os` | `--nodistro` | distro / OS | kernel, packages |
-| `hardware` | `--nohardware` | CPU | memory, GPU |
-| `shell` | `--noshell` | terminal | font, shell |
-| `host` | `--nohost` | motherboard | motherboard, resolution |
+Pushing a tag such as `v0.1.0` builds binaries for Linux, macOS (Apple silicon and Intel) and Windows and attaches them, with checksums, to a GitHub release. Every push and pull request runs the tests on all three systems.
 
-Each cycle has a duration (`time`, default 30 seconds). `--time` / `-t` overrides every cycle; the minimum is 15 seconds.
+## Layout
 
-Each cycle maps:
-
-- `app_id` — which detected value selects the Discord application / large icon (`os`, `cpu`, `terminal`, `motherboard`)
-- `top_line` / `bottom_line` — Rich Presence details/state fields
-- `small_icon` — small image (`gpu`, `shell`, `system_type`, …)
-
-Available fields include `os`, `kernel`, `packages`, `cpu`, `gpu`, `mem` (alias of `memory`), `shell`, `terminal`, `font`, `motherboard`, `host`, `resolution`, and `system_type`.
-
-## Arguments
-
-| Flag | Description |
+| Path | What it is |
 | --- | --- |
-| `--nodistro` | Skip the OS cycle |
-| `--nohardware` | Skip the hardware cycle |
-| `--noshell` | Skip the terminal/shell cycle |
-| `--nohost` | Skip the host cycle |
-| `-t`, `--time TIME` | Cycle length in seconds (minimum 15) |
-| `--install` | Install and enable the systemd user service (Linux) |
-| `--uninstall` | Remove the systemd user service (Linux) |
-| `--enable` / `--disable` | Enable or disable the user service (Linux) |
-| `--start` / `--stop` | Start or stop the user service (Linux) |
-| `--status` | Print user service status (Linux) |
-| `--update` | Download the latest icon JSON files from GitHub |
-| `--testing` | With `--update` or `--install`, fetch files from the `testing` branch instead of `master` |
-| `-d`, `--debug` | Print detection and RPC details |
-| `-v`, `--version` | Print the FetchCord version |
-| `-h`, `--help` | Show help |
+| `crates/cli` | The `rigcord` binary: config, cards, run loop, settings page |
+| `crates/probe` | System detection: fastfetch plus a native fallback |
+| `crates/db` | Database format, validator, matcher and the `dbc` tool |
+| `crates/rpc` | Discord local IPC client |
+| `service/specs` | The relay behind `/specs`, a Cloudflare Worker |
+| `packaging/` | Icons and the files that make the DMG and AppImage |
+| `db/` | The database: one TOML file per entry, and the icons |
+| `tools/` | Scripts that draw the generic icons and fetch brand logos |
+| `.github/workflows/` | CI, release builds, and publishing the database |
 
-`--update`, `--version`, and the systemd flags exit after they finish; they do not start Rich Presence.
+## Credits
 
-## Updating the icon database
+- Match patterns and legacy Discord application IDs started from the original FetchCord's tables (MIT).
+- Brand logo shapes come from [Simple Icons](https://simpleicons.org) (CC0). They are trademarks of their owners; see [db/icons/NOTICE.md](db/icons/NOTICE.md).
 
-```bash
-fetchcord --update
-```
-
-This overwrites the packaged JSON maps (`cpus.json`, `gpus.json`, `os.json`, `terminal.json`, `shell.json`, `motherboards.json`, `system_types.json`) with the copies on `master`. Add `--testing` to pull from the `testing` branch instead.
-
-## Development
-
-```bash
-git clone https://github.com/fetchcord/FetchCord.git
-cd FetchCord
-pip install -e ".[dev]"
-ruff check .
-mypy fetch_cord tests
-python -m pytest tests/ -v
-```
-
-CI runs those checks on Python 3.12, 3.13, and 3.14, plus a smoke job that runs real fastfetch.
-
-On a machine with fastfetch (and optionally Discord):
-
-```bash
-python scripts/validate.py           # core fields present
-python scripts/validate.py --json    # also dump fastfetch JSON
-python scripts/validate.py --connect # also set Rich Presence
-```
-
-## Examples
-
-### Operating systems
-
-![macOS Big Sur](Examples/mac.png) ![Windows 10](Examples/windows.png) ![Ubuntu](Examples/ubuntu.png)
-
-### Terminals
-
-![Konsole](Examples/konsole.png) ![GNOME Terminal](Examples/gnometerm.png) ![Apple Terminal](Examples/appleterm.png)
-
-### CPUs
-
-![Ryzen 9](Examples/ryzencpu.png) ![Intel i7](Examples/intelcpu.png) ![Intel Pentium](Examples/pent.png)
-
-### Hosts
-
-![HP laptop](Examples/hp.png) ![TUF Gaming laptop](Examples/tuf.png) ![Lenovo desktop](Examples/len.png)
-
-## Website
-
-<https://fetchcord.github.io/> is still a work-in-progress remaster and documents 2.x in places. This README is the source of truth for 3.0.
-
-## License
-
-MIT. See [LICENSE](LICENSE).
-
-Questions and icon requests: [Discord](https://discord.gg/P4h9kdV) or [GitHub Issues](https://github.com/fetchcord/FetchCord/issues).
+MIT licensed.

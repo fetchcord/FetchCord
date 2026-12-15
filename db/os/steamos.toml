@@ -1,0 +1,3 @@
+name = "SteamOS"
+match = ['\bsteam ?os\b']
+icon = "steam.png"

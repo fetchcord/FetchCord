@@ -1,0 +1,3 @@
+name = "Gigabyte"
+match = ['\bgigabyte\b']
+app_id = "746447043190456561"

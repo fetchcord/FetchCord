@@ -1,0 +1,3 @@
+name = "Fairphone"
+match = ['\bfairphone\b']
+icon = "fairphone.png"

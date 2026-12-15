@@ -1,0 +1,4 @@
+name = "Void Linux"
+match = ['\bvoid\b']
+icon = "voidlinux.png"
+app_id = "740484961353597039"

@@ -1,0 +1,3 @@
+name = "Quartz Compositor"
+match = ['\bquartz\b']
+icon = "apple.png"

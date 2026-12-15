@@ -1,0 +1,4 @@
+name = "Intel"
+match = ['\bintel\b', '\bnuc\d']
+icon = "intel.png"
+priority = -5

@@ -1,0 +1,4 @@
+name = "macOS Tahoe"
+match = ['\btahoe\b', '\bmacos 26\b']
+icon = "macos-tahoe.png"
+priority = 1

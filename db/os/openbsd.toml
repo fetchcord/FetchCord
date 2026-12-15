@@ -1,0 +1,3 @@
+name = "OpenBSD"
+match = ['\bopenbsd\b']
+icon = "openbsd.png"

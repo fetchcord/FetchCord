@@ -1,0 +1,4 @@
+name = "macOS High Sierra"
+match = ['\bhigh sierra\b', '\b10\.13\b']
+icon = "macos-high-sierra.png"
+priority = 1

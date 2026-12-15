@@ -1,0 +1,3 @@
+name = "VSCodium"
+match = ['\b(vs)?codium\b']
+icon = "vscodium.png"

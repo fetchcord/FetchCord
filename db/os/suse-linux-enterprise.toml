@@ -1,0 +1,3 @@
+name = "SUSE Linux Enterprise"
+match = ['\bsuse linux enterprise\b', '\bsles\b', '\bsled\b']
+icon = "suse.png"

@@ -1,0 +1,44 @@
+name: Publish database
+
+# Publishes the icons and the compiled index to GitHub Pages, so that
+#   https://<user>.github.io/<repository>/
+# can be used as `icon_base_url`, and running copies of rigcord pick up new
+# entries from index.json without a new release.
+#
+# One-time setup: repository Settings > Pages > Source: "GitHub Actions".
+on:
+  push:
+    branches: [main]
+    paths: ["db/**", "crates/db/**", ".github/workflows/database.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install stable --profile minimal --no-self-update
+      - name: Build the site
+        run: |
+          # The index names icons as icons/<category>/<file>, so keep that layout.
+          mkdir -p site/icons
+          cp -r db/icons/. site/icons/
+          rm -rf site/icons/generic/svg
+          cargo run --locked -p db --bin dbc -- build -o site/index.json
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+      - id: deploy
+        uses: actions/deploy-pages@v4

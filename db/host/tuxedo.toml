@@ -1,0 +1,3 @@
+name = "TUXEDO"
+match = ['\btuxedo\b']
+icon = "tuxedocomputers.png"

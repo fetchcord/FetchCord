@@ -1,0 +1,4 @@
+name = "macOS Sonoma"
+match = ['\bsonoma\b', '\bmacos 14\b']
+icon = "macos-sonoma.png"
+priority = 1

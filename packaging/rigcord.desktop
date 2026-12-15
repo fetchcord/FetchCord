@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=rigcord
+Comment=Show your system information as Discord Rich Presence
+Exec=rigcord
+Icon=rigcord
+Categories=Utility;
+Terminal=false

@@ -1,0 +1,715 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>rigcord</title>
+<style>
+  /* One system for the whole page: charcoal surfaces, hairline separators
+     instead of boxes, a single accent, and a 4px spacing grid. */
+  :root {
+    --bg: #0e0e10;            /* app background */
+    --panel: #131315;         /* side panes */
+    --raised: #1b1b1e;        /* inputs, hovered rows, menus */
+    --line: rgba(255, 255, 255, .07);
+    --line-strong: rgba(255, 255, 255, .13);
+    --text: #ededf0;
+    --muted: #8d8d96;
+    --faint: #5d5d66;
+    --accent: #7b86f5;        /* the only colour in the interface */
+    --accent-soft: rgba(123, 134, 245, .14);
+    --danger: #f2777a;
+    --warn: #d9a441;
+    --r: 8px;
+    font: 13px/1.5 Inter, "SF Pro Text", -apple-system, "Segoe UI", system-ui, sans-serif;
+    color: var(--text); background: var(--bg); color-scheme: dark;
+    -webkit-font-smoothing: antialiased; font-feature-settings: "cv11", "ss01";
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  h1, h2, h3, p { margin: 0; }
+  button, input, select { font: inherit; color: inherit; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 6px; }
+  ::selection { background: var(--accent-soft); }
+  .muted { color: var(--muted); } .num { font-variant-numeric: tabular-nums; }
+  svg.i { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+
+  /* ---------- shell ---------- */
+  .app { display: grid; height: 100%; grid-template: 52px minmax(0, 1fr) / 216px minmax(0, 1fr) 432px; }
+  .top { grid-column: 1 / -1; display: flex; align-items: center; gap: 16px; padding: 0 16px 0 20px; border-bottom: 1px solid var(--line); }
+  .brand { display: flex; align-items: center; gap: 9px; font-weight: 650; font-size: 14px; letter-spacing: -.01em; width: 196px; flex: none; }
+  .brand i { width: 18px; height: 18px; border-radius: 5px; background: var(--accent); display: grid; place-items: center; }
+  .brand i::after { content: ""; width: 8px; height: 8px; border-radius: 2px; background: var(--bg); }
+  .file { flex: 1; min-width: 0; color: var(--faint); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .state { display: flex; align-items: center; gap: 7px; color: var(--muted); font-size: 12px; min-width: 0; }
+  .state span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 52ch; }
+  .state::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: transparent; flex: none; }
+  .state.dirty::before { background: var(--warn); } .state.ok::before { background: #4cc38a; }
+  .state.bad { color: var(--danger); } .state.bad::before { background: var(--danger); }
+  body.gone .app, body.gone main { opacity: .45; pointer-events: none; }
+
+  .rail { border-right: 1px solid var(--line); padding: 12px 8px; display: flex; flex-direction: column; gap: 2px; overflow: auto; }
+  .tab { display: flex; align-items: center; gap: 10px; width: 100%; height: 32px; padding: 0 10px; border: 0; border-radius: 6px; background: none;
+    color: var(--muted); text-align: left; cursor: pointer; white-space: nowrap; flex: none; transition: background .12s, color .12s; }
+  .tab:hover { background: var(--raised); color: var(--text); }
+  .tab[aria-current=page] { background: var(--raised); color: var(--text); }
+  .tab[aria-current=page] svg { color: var(--accent); }
+  .tab b { margin-left: auto; font-weight: 500; font-size: 12px; color: var(--faint); }
+  .tab b.alert { color: var(--warn); }
+
+  .content { overflow: auto; }
+  .page { max-width: 840px; margin: 0 auto; padding: 36px 40px 72px; }
+  .head { display: flex; align-items: flex-end; gap: 16px; margin-bottom: 24px; }
+  .head > div:first-child { flex: 1; min-width: 0; }
+  h2 { font-size: 20px; font-weight: 600; letter-spacing: -.02em; line-height: 1.3; }
+  .head p { color: var(--muted); margin-top: 4px; max-width: 62ch; }
+  h3 { font-size: 13px; font-weight: 600; }
+
+  /* ---------- controls ---------- */
+  .btn { display: inline-flex; align-items: center; gap: 7px; height: 30px; padding: 0 11px; border-radius: 6px; border: 1px solid var(--line-strong);
+    background: var(--raised); cursor: pointer; white-space: nowrap; transition: background .12s, border-color .12s, opacity .12s; }
+  .btn:hover:not(:disabled) { background: #232327; border-color: rgba(255, 255, 255, .2); }
+  .btn:active:not(:disabled) { transform: translateY(.5px); }
+  .btn:disabled { opacity: .4; cursor: default; }
+  .btn.primary { background: var(--accent); border-color: transparent; color: #0d0e1a; font-weight: 600; }
+  .btn.primary:hover:not(:disabled) { background: #8c96f7; }
+  .btn.ghost { border-color: transparent; background: none; color: var(--muted); }
+  .btn.ghost:hover:not(:disabled) { background: var(--raised); color: var(--text); border-color: transparent; }
+  .btn.danger:hover:not(:disabled) { color: var(--danger); }
+  .btn.icon { width: 28px; height: 28px; padding: 0; justify-content: center; }
+  kbd { font: inherit; font-size: 11px; color: rgba(13, 14, 26, .6); }
+
+  .field { display: block; }
+  .field > span { display: block; font-size: 12px; color: var(--muted); margin-bottom: 6px; }
+  input[type=text], input[type=number], select { width: 100%; height: 32px; padding: 0 10px; border-radius: 6px; border: 1px solid var(--line-strong);
+    background: var(--raised); outline: 0; transition: border-color .12s, box-shadow .12s, background .12s; }
+  input[type=text]:hover, input[type=number]:hover, select:hover { border-color: rgba(255, 255, 255, .2); }
+  input[type=text]:focus, input[type=number]:focus, select:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+  input::placeholder { color: var(--faint); } input:disabled { opacity: .4; }
+  select { appearance: none; padding-right: 28px; cursor: pointer;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%238d8d96' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+    background-repeat: no-repeat; background-position: right 10px center; }
+  .switch { position: relative; width: 30px; height: 18px; flex: none; }
+  .switch input { position: absolute; inset: 0; opacity: 0; margin: 0; cursor: pointer; width: 100%; height: 100%; }
+  .switch i { position: absolute; inset: 0; border-radius: 9px; background: #2c2c31; transition: background .15s; pointer-events: none; }
+  .switch i::after { content: ""; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%; background: #a9a9b2; transition: transform .15s, background .15s; }
+  .switch input:checked + i { background: var(--accent); } .switch input:checked + i::after { transform: translateX(12px); background: #fff; }
+  .switch input:focus-visible + i { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+  /* ---------- rotation ---------- */
+  .rows { border-top: 1px solid var(--line); }
+  .row { position: relative; display: flex; align-items: center; gap: 12px; height: 56px; padding: 0 8px 0 4px; border-bottom: 1px solid var(--line);
+    cursor: pointer; transition: background .12s; }
+  .row:hover { background: rgba(255, 255, 255, .025); }
+  .row.sel { background: var(--accent-soft); }
+  .row.sel::before { content: ""; position: absolute; left: 0; top: 10px; bottom: 10px; width: 2px; border-radius: 2px; background: var(--accent); }
+  .row.dragging { opacity: .35; }
+  .row.before::after, .row.after::after { content: ""; position: absolute; left: 0; right: 0; height: 2px; background: var(--accent); border-radius: 2px; }
+  .row.before::after { top: -1px; } .row.after::after { bottom: -1px; }
+  .grip { width: 20px; height: 28px; display: grid; place-items: center; color: var(--faint); cursor: grab; flex: none; opacity: 0; transition: opacity .12s; }
+  .row:hover .grip, .row.sel .grip { opacity: 1; }
+  .idx { width: 14px; text-align: right; color: var(--faint); font-size: 12px; flex: none; }
+  .pic { width: 32px; height: 32px; border-radius: 7px; flex: none; object-fit: cover; background: var(--raised); }
+  .pic.blank { box-shadow: inset 0 0 0 1px var(--line-strong); }
+  .what { flex: 1; min-width: 0; border: 0; background: none; padding: 0; text-align: left; cursor: pointer; line-height: 1.35; }
+  .what div { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .what .sub { color: var(--muted); font-size: 12px; }
+  .row.off .what > div:first-child, .row.off .pic { opacity: .5; }
+  .row.off .sub { color: var(--warn); }
+  .dur { color: var(--muted); font-size: 12px; flex: none; }
+  .acts { display: flex; gap: 2px; flex: none; opacity: 0; transition: opacity .12s; }
+  .row:hover .acts, .row:focus-within .acts, .row.sel .acts { opacity: 1; }
+  .empty { padding: 40px 0; color: var(--muted); text-align: center; border-bottom: 1px solid var(--line); }
+
+  .menu-wrap { position: relative; }
+  .menu { position: absolute; right: 0; top: 36px; z-index: 5; width: 300px; padding: 6px; border-radius: 10px; background: #1d1d21;
+    border: 1px solid var(--line-strong); box-shadow: 0 16px 40px rgba(0, 0, 0, .5); }
+  .menu button { display: flex; width: 100%; align-items: baseline; gap: 10px; padding: 7px 10px; border: 0; border-radius: 6px; background: none; text-align: left; cursor: pointer; }
+  .menu button:hover, .menu button:focus-visible { background: rgba(255, 255, 255, .06); outline: 0; }
+  .menu button span { color: var(--faint); font-size: 12px; margin-left: auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 150px; }
+
+  .inspector { margin-top: 32px; }
+  .inspector > header { display: flex; align-items: center; gap: 10px; margin-bottom: 16px; }
+  .inspector > header h3 { flex: 1; }
+  .group { padding: 16px 0; border-top: 1px solid var(--line); display: grid; grid-template-columns: 148px minmax(0, 1fr); gap: 8px 24px; }
+  .group > .label { padding-top: 6px; } .group > .label p { color: var(--muted); font-size: 12px; margin-top: 2px; }
+  .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .tags { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 10px; }
+  .tag { height: 22px; padding: 0 8px; border-radius: 5px; border: 0; background: rgba(255, 255, 255, .06); color: var(--muted); font-size: 12px; cursor: pointer; transition: background .12s, color .12s; }
+  .tag:hover { background: var(--accent-soft); color: var(--text); } .tag.none { opacity: .45; }
+  details.more { border-top: 1px solid var(--line); }
+  details.more > summary { list-style: none; cursor: pointer; padding: 14px 0; color: var(--muted); display: flex; align-items: center; gap: 8px; transition: color .12s; }
+  details.more > summary::-webkit-details-marker { display: none; }
+  details.more > summary:hover { color: var(--text); }
+  details.more > summary svg { transition: transform .15s; } details.more[open] > summary svg { transform: rotate(90deg); }
+  details.more .group:first-of-type { border-top: 0; padding-top: 2px; }
+  .inline { display: flex; align-items: center; gap: 10px; } .inline input { width: 88px; }
+
+  /* ---------- settings lists (buttons, detected, connection) ---------- */
+  .list { border-top: 1px solid var(--line); }
+  .item { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); gap: 24px; align-items: center; padding: 16px 0; border-bottom: 1px solid var(--line); }
+  .item .label p { color: var(--muted); font-size: 12px; margin-top: 2px; max-width: 44ch; }
+  .item .control { display: flex; justify-content: flex-end; }
+  .link { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr) 28px; gap: 12px; align-items: end; padding: 16px 0; border-bottom: 1px solid var(--line); }
+  .det { display: grid; grid-template-columns: 124px minmax(0, 1fr) minmax(0, 1fr) auto; gap: 16px; align-items: center; min-height: 48px; padding: 8px 0; border-bottom: 1px solid var(--line); }
+  .det .val { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .det .val.none { color: var(--faint); }
+  .det .pick { grid-column: 2 / -1; display: flex; flex-direction: column; gap: 6px; padding-bottom: 6px; }
+  .det .pick .opt { display: flex; align-items: center; gap: 8px; font-size: 13px; cursor: pointer; min-width: 0; }
+  .det .pick .opt span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .det.resolution:not(.many) .val, .det.resolution .pick .opt span { white-space: normal; overflow-wrap: anywhere; }
+  .det .pick .opt input { width: 14px; height: 14px; margin: 0; flex: none; accent-color: var(--accent); }
+  .det .pick .opt.virt span { color: var(--muted); }
+  .det .pick em { font-style: normal; font-size: 11px; color: var(--faint); border: 1px solid var(--line); border-radius: 4px; padding: 0 5px; flex: none; }
+  .rows { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px 14px; font-size: 13px; }
+  .rows label { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+  .rows input { width: 14px; height: 14px; margin: 0; accent-color: var(--accent); }
+  .rail .newer { display: block; margin: 14px 8px 0; padding: 10px 12px; border: 1px solid var(--accent); border-radius: 8px; text-decoration: none; color: inherit; font-size: 12px; }
+  .rail .newer strong { display: block; font-size: 13px; margin-bottom: 2px; }
+  .rail .newer span { color: var(--muted); }
+  .det .pick p { margin: 0; font-size: 12px; color: var(--faint); }
+  .det .hide { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 12px; }
+  .foot { margin-top: 16px; }
+
+  /* ---------- preview ---------- */
+  .side { border-left: 1px solid var(--line); background: var(--panel); overflow: auto; padding: 28px 24px 40px; }
+  .side header { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
+  .side header h3 { flex: 1; }
+  .side .sum { color: var(--muted); font-size: 12px; margin-bottom: 16px; }
+  .strip { display: flex; gap: 2px; height: 4px; margin-bottom: 20px; }
+  .strip button { flex-basis: 0; min-width: 6px; height: 4px; padding: 0; border: 0; border-radius: 2px; background: rgba(255, 255, 255, .12); cursor: pointer; position: relative; transition: background .15s; }
+  .strip button::after { content: ""; position: absolute; inset: -8px 0; }           /* a taller hit area */
+  .strip button:hover { background: rgba(255, 255, 255, .28); } .strip button.on { background: var(--accent); }
+  .strip button.off { background: repeating-linear-gradient(90deg, rgba(255,255,255,.14) 0 3px, transparent 3px 6px); }
+
+  /* Discord's own surface and colours: this part is a likeness, not our design. */
+  .discord { background: #111214; border-radius: 10px; padding: 14px; font: 14px/1.3 "gg sans", "Noto Sans", "Helvetica Neue", Arial, sans-serif; color: #dbdee1; }
+  .member { display: flex; align-items: center; gap: 10px; padding: 2px 2px 12px; }
+  .avatar { position: relative; width: 34px; height: 34px; border-radius: 50%; background: #5865f2; flex: none; display: grid; place-items: center; color: #fff; }
+  .avatar::after { content: ""; position: absolute; right: -2px; bottom: -2px; width: 10px; height: 10px; border-radius: 50%; background: #23a55a; border: 3px solid #111214; }
+  .member .who { min-width: 0; line-height: 1.25; } .member .who b { display: block; font-weight: 600; color: #f2f3f5; }
+  .member .who span { display: block; font-size: 12px; color: #b5bac1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .activity { background: #232428; border-radius: 8px; padding: 12px; }
+  .activity .kind { font-size: 12px; font-weight: 600; color: #dbdee1; margin-bottom: 9px; }
+  .activity .body { display: flex; gap: 12px; align-items: center; }
+  .art { position: relative; width: 64px; height: 64px; flex: none; }
+  .art .big { width: 64px; height: 64px; border-radius: 8px; object-fit: cover; display: block; }
+  .art .mini { position: absolute; right: -5px; bottom: -5px; width: 24px; height: 24px; border-radius: 50%; border: 3px solid #232428; object-fit: cover; background: #232428; }
+  .standin { display: grid; place-items: center; background: #383a40; color: #949ba4; font-size: 10px; text-align: center; line-height: 1.15; padding: 4px; }
+  .mini.standin { font-size: 0; background: #4e5058; }
+  .lines { min-width: 0; } .lines div { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .lines .name { font-weight: 600; color: #f2f3f5; }
+  .lines .clock { color: #23a55a; font-size: 13px; display: flex; align-items: center; gap: 5px; margin-top: 2px; font-variant-numeric: tabular-nums; }
+  .lines .clock svg { width: 14px; height: 14px; fill: currentColor; stroke: none; }
+  .pills { display: grid; gap: 8px; margin-top: 12px; }
+  .pills span { background: #4e5058; color: #fff; border-radius: 8px; padding: 7px; text-align: center; font-weight: 500; font-size: 13px; }
+  .hole { padding: 28px 16px; text-align: center; color: #949ba4; font-size: 13px; }
+
+  .notes { margin-top: 16px; display: grid; gap: 8px; }
+  .note { display: flex; gap: 9px; padding: 10px 12px; border-radius: var(--r); background: rgba(255, 255, 255, .04); color: var(--muted); font-size: 12px; line-height: 1.45; }
+  .note svg { color: var(--warn); margin-top: 1px; } .note.bad { color: var(--danger); white-space: pre-wrap; } .note.bad svg { color: var(--danger); }
+
+  /* ---------- very wide screens: list and editor side by side ---------- */
+  @media (min-width: 2100px) {
+    .app { grid-template-columns: 248px minmax(0, 1fr) 520px; }
+    .brand { width: 228px; }
+    .page { max-width: 1480px; padding: 48px 56px 72px; }
+    .page:not(:has(.split)) { max-width: 960px; }
+    .split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 64px; align-items: start; }
+    .split .inspector { margin-top: 0; }
+    .split .inspector > header { height: 56px; margin-bottom: 0; }
+    .side { padding: 40px 36px; }
+  }
+
+  /* ---------- smaller screens ---------- */
+  @media (max-width: 1180px) {
+    .app { grid-template: 52px auto minmax(0, 1fr) / minmax(0, 1fr) 380px; }
+    .rail { grid-column: 1 / -1; flex-direction: row; border-right: 0; border-bottom: 1px solid var(--line); padding: 8px 12px; }
+    .tab { width: auto; } .tab b { margin-left: 4px; } .brand { width: auto; }
+  }
+  @media (max-width: 860px) {
+    .app { display: block; height: auto; }
+    .top { position: sticky; top: 0; z-index: 4; height: 52px; background: var(--bg); }
+    .file { display: none; } .state { flex: 1; justify-content: flex-end; }
+    .rail { overflow-x: auto; position: sticky; top: 52px; z-index: 3; background: var(--bg); }
+    .tab svg { display: none; }
+    .side { border-left: 0; border-bottom: 1px solid var(--line); padding: 20px 16px; }
+    .app { display: flex; flex-direction: column; } .top { order: 0; } .rail { order: 1; } .side { order: 2; } .content { order: 3; overflow: visible; }
+    .page { padding: 24px 16px 56px; } .head { flex-wrap: wrap; }
+    .group, .item { grid-template-columns: minmax(0, 1fr); gap: 10px; } .item .control { justify-content: flex-start; }
+    .cols { grid-template-columns: minmax(0, 1fr); } .link { grid-template-columns: minmax(0, 1fr) 28px; } .link .field:nth-child(2) { grid-row: 2; }
+    .det { grid-template-columns: minmax(0, 1fr) auto; } .det .pick { grid-column: 1 / -1; } .det .val { grid-column: 1 / -1; grid-row: 2; } .det input[type=text] { grid-column: 1 / -1; grid-row: 3; }
+    .acts .mv, .grip, .dur { display: none; } .acts { opacity: 1; } kbd { display: none; }
+  }
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+</head>
+<body>
+<div class="app">
+  <header class="top">
+    <div class="brand"><i></i>rigcord</div>
+    <div class="file" id="file"></div>
+    <div class="state" id="state" role="status"><span></span></div>
+    <button class="btn primary" id="save">Save changes <kbd id="save-key"></kbd></button>
+  </header>
+  <nav class="rail" id="rail" aria-label="Settings"></nav>
+  <main class="content"><div class="page" id="page"></div></main>
+  <aside class="side" aria-label="Live preview">
+    <header><h3>Live preview</h3>
+      <button class="btn ghost icon" id="prev" aria-label="Previous card"></button>
+      <button class="btn ghost icon" id="next" aria-label="Next card"></button></header>
+    <p class="sum" id="sum"></p>
+    <div class="strip" id="strip"></div>
+    <div id="stage"></div>
+    <div class="notes" id="notes"></div>
+  </aside>
+</div>
+<script>
+const TOKEN = "__TOKEN__";
+const $ = id => document.getElementById(id);
+let state, cfg, shown = { cards: [], skipped: [], warnings: [] };
+let tab = "rotation", sel = 0, focused = null, timer = null, latest = 0, menuOpen = false, dragFrom = null;
+
+// Icons are fixed markup written here, never built from data.
+const ICONS = {
+  rotation: '<path d="M2.5 4.5h11M2.5 8h11M2.5 11.5h7"/>',
+  buttons: '<rect x="2" y="5" width="12" height="6" rx="2"/><path d="M6 8h4"/>',
+  detected: '<circle cx="7" cy="7" r="4.2"/><path d="M10.2 10.2 13.5 13.5"/>',
+  connection: '<path d="M6.5 9.5 9.5 6.5M7 4.6l.9-.9a2.6 2.6 0 0 1 3.7 3.7l-.9.9M9 11.4l-.9.9a2.6 2.6 0 0 1-3.7-3.7l.9-.9"/>',
+  plus: '<path d="M8 3.5v9M3.5 8h9"/>', up: '<path d="M8 12.5v-9M4.5 7 8 3.5 11.5 7"/>', down: '<path d="M8 3.5v9M4.5 9 8 12.5 11.5 9"/>',
+  x: '<path d="M4.5 4.5l7 7M11.5 4.5l-7 7"/>', left: '<path d="M9.5 4 5.5 8l4 4"/>', right: '<path d="M6.5 4l4 4-4 4"/>',
+  chevron: '<path d="M6 4l4 4-4 4"/>', copy: '<rect x="5.5" y="5.5" width="7" height="7" rx="1.5"/><path d="M3.5 10.5v-6a1 1 0 0 1 1-1h6"/>',
+  grip: '<circle cx="6" cy="4" r=".9"/><circle cx="10" cy="4" r=".9"/><circle cx="6" cy="8" r=".9"/><circle cx="10" cy="8" r=".9"/><circle cx="6" cy="12" r=".9"/><circle cx="10" cy="12" r=".9"/>',
+  alert: '<path d="M8 2.8 14 13H2L8 2.8zM8 6.8v3M8 11.6v.1"/>',
+  pad: '<path d="M4.2 4.5h7.6a2.7 2.7 0 0 1 2.6 2.1l.8 3.6a1.8 1.8 0 0 1-3 1.7L11 10.7H5l-1.2 1.2a1.8 1.8 0 0 1-3-1.7l.8-3.6a2.7 2.7 0 0 1 2.6-2.1z"/>',
+};
+function icon(name) {
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("viewBox", "0 0 16 16"); svg.setAttribute("class", "i"); svg.setAttribute("aria-hidden", "true");
+  svg.innerHTML = ICONS[name];
+  if (name === "grip") svg.style.cssText = "fill:currentColor;stroke:none";
+  return svg;
+}
+
+// Build elements without innerHTML, so detected values can never inject markup.
+function h(tag, props = {}, ...children) {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(props)) {
+    if (k.startsWith("on")) el.addEventListener(k.slice(2), v);
+    else if (k in el) el[k] = v; else el.setAttribute(k, v);
+  }
+  el.append(...children.flat().filter(c => c != null && c !== false));
+  return el;
+}
+const put = (el, ...children) => el.replaceChildren(...children.flat().filter(c => c != null && c !== false));
+
+async function api(path, body) {
+  const response = await fetch(path, { method: body ? "POST" : "GET", headers: { "X-Rigcord-Token": TOKEN },
+    body: body ? JSON.stringify(body) : undefined });
+  if (!response.ok) throw new Error(await response.text());
+  return response.json();
+}
+
+function say(text, kind = "") { $("state").className = "state " + kind; $("state").firstChild.textContent = text; $("state").title = text; }
+function changed() { say("Unsaved changes", "dirty"); clearTimeout(timer); timer = setTimeout(refresh, 200); }
+
+// What the server expects: the same shape as the config file.
+function payload() {
+  return { client_id: cfg.client_id || null, icon_base_url: cfg.icon_base_url || null, specs_url: cfg.specs_url || null, specs_name: cfg.specs_name || null, specs_main: cfg.specs_main, specs_hide: cfg.specs_hide, specs_compare: cfg.specs_compare, check_updates: cfg.check_updates, install_updates: cfg.install_updates, pause_for_games: cfg.pause_for_games, update_database: cfg.update_database, legacy_apps: cfg.legacy_apps,
+    fastfetch: cfg.fastfetch, fields: cfg.fields, pick: cfg.pick, button: cfg.button,
+    cycle: cfg.cycle.map(c => ({ details: c.details || null, state: c.state || null, large: c.large || null,
+      small: c.small || null, seconds: Number(c.seconds) || 0 })) };
+}
+
+function nameOf(card) {
+  const hit = state.presets.find(p => p.details === (card.details || "") && p.state === (card.state || "")
+    && p.large === (card.large || "") && p.small === (card.small || ""));
+  return hit ? hit.name : "Custom card";
+}
+const sentFor = n => shown.cards.find(c => c.number === n);
+const skipFor = n => shown.skipped.find(s => s.number === n);
+// "45 seconds", "3 minutes", "2 min 30 s"
+function span(seconds) {
+  const m = Math.floor(seconds / 60), s = seconds % 60;
+  if (!m) return `${s} seconds`;
+  return s ? `${m} min ${s} s` : m === 1 ? "1 minute" : `${m} minutes`;
+}
+function select(i) { sel = Math.max(0, Math.min(i, cfg.cycle.length - 1)); focused = null; if (tab === "rotation") drawPage(); drawPreview(); }
+
+/* ---------- navigation ---------- */
+function drawRail() {
+  const found = state.fields.filter(f => state.detected[f]).length;
+  const tabs = [
+    ["rotation", "Rotation", String(cfg.cycle.length)],
+    ["buttons", "Profile buttons", cfg.button.length ? String(cfg.button.length) : ""],
+    ["detected", "Detected values", `${found}`],
+    ["connection", "Discord connection", ""],
+  ];
+  put($("rail"), tabs.map(([id, label, count, alert]) => h("button", { className: "tab", "aria-current": id === tab ? "page" : "false",
+    onclick: () => { tab = id; menuOpen = false; drawRail(); drawPage(); $("page").parentElement.scrollTop = 0; } },
+    icon(id), label, count ? h("b", { className: alert ? "alert" : "" }, count) : null)).concat(
+    state.newer && state.newer_installed ? [h("div", { className: "newer" },
+      h("strong", {}, `Version ${state.newer} is ready`), h("span", {}, "It starts by itself after you close this page, within half an hour."))] :
+    state.newer ? [h("a", { className: "newer", href: state.releases, target: "_blank", rel: "noopener" },
+      h("strong", {}, `Version ${state.newer} is available`), h("span", {}, `You have ${state.version}. Open the downloads page.${state.newer_problem ? ` Not installed by itself: ${state.newer_problem}.` : ""}`))] : []));
+}
+
+/* ---------- rotation ---------- */
+// The preview answer is keyed by card number. When cards move, renumber it to
+// match straight away, so rows never show another card's text while waiting.
+function renumber(to) {
+  const fix = list => list.map(x => ({ ...x, number: to(x.number - 1) + 1 })).filter(x => x.number > 0);
+  shown = { ...shown, cards: fix(shown.cards), skipped: fix(shown.skipped) };
+}
+function move(from, to) {
+  if (to < 0 || to >= cfg.cycle.length || from === to) return;
+  const order = cfg.cycle.map((_, i) => i);
+  order.splice(to, 0, order.splice(from, 1)[0]);
+  cfg.cycle.splice(to, 0, cfg.cycle.splice(from, 1)[0]);
+  renumber(old => order.indexOf(old));
+  sel = to; drawPage(); drawPreview(); changed();
+}
+function addCard(card) { cfg.cycle.push(card); sel = cfg.cycle.length - 1; menuOpen = false; drawPage(); drawRail(); changed(); }
+function removeCard(i) { cfg.cycle.splice(i, 1); renumber(old => old === i ? -1 : old > i ? old - 1 : old); sel = Math.max(0, Math.min(sel, cfg.cycle.length - 1)); drawPage(); drawRail(); changed(); }
+
+function rows() {
+  if (!cfg.cycle.length) return h("div", { className: "empty" }, "No cards yet. Add one to start your rotation.");
+  return cfg.cycle.map((card, i) => {
+    const sent = sentFor(i + 1), skip = skipFor(i + 1), a = sent ? sent.activity : {}, art = (a.assets || {}).large_image;
+    const stop = fn => e => { e.stopPropagation(); fn(); };
+    const row = h("div", { className: "row" + (i === sel ? " sel" : "") + (skip ? " off" : ""), draggable: true,
+      onclick: () => select(i),
+      ondragstart: e => { dragFrom = i; e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", String(i)); row.classList.add("dragging"); },
+      ondragend: () => { dragFrom = null; document.querySelectorAll(".row").forEach(r => r.classList.remove("dragging", "before", "after")); },
+      ondragover: e => { if (dragFrom == null) return; e.preventDefault();
+        const below = e.clientY > row.getBoundingClientRect().top + row.offsetHeight / 2;
+        document.querySelectorAll(".row").forEach(r => r.classList.remove("before", "after"));
+        row.classList.add(below ? "after" : "before"); },
+      ondrop: e => { e.preventDefault(); if (dragFrom == null) return;
+        const below = e.clientY > row.getBoundingClientRect().top + row.offsetHeight / 2;
+        let to = below ? i + 1 : i; if (dragFrom < to) to--; const from = dragFrom; dragFrom = null; move(from, to); if (from === to) drawPage(); } },
+      h("span", { className: "grip", title: "Drag to reorder" }, icon("grip")),
+      h("span", { className: "idx num" }, String(i + 1)),
+      art && art.startsWith("/") ? h("img", { className: "pic", src: art, alt: "" }) : h("span", { className: "pic blank" }),
+      h("button", { className: "what", "aria-pressed": String(i === sel), "aria-label": `Card ${i + 1}: ${nameOf(card)}` },
+        h("div", {}, a.details || a.state || nameOf(card)),
+        h("div", { className: "sub" }, skip ? "Not shown: " + skip.reason : a.details && a.state ? a.state : nameOf(card))),
+      h("span", { className: "dur num" }, `${Number(card.seconds) || 0}s`),
+      h("span", { className: "acts" },
+        h("button", { className: "btn ghost icon mv", "aria-label": `Move card ${i + 1} up`, title: "Move up", disabled: i === 0, onclick: stop(() => move(i, i - 1)) }, icon("up")),
+        h("button", { className: "btn ghost icon mv", "aria-label": `Move card ${i + 1} down`, title: "Move down", disabled: i === cfg.cycle.length - 1, onclick: stop(() => move(i, i + 1)) }, icon("down")),
+        h("button", { className: "btn ghost icon danger", "aria-label": `Remove card ${i + 1}`, title: "Remove", onclick: stop(() => removeCard(i)) }, icon("x"))));
+    return row;
+  });
+}
+
+function inspector() {
+  const card = cfg.cycle[sel], i = sel;
+  if (!card) return null;
+  const line = (key, label, hint) => h("label", { className: "field" }, h("span", {}, label),
+    h("input", { type: "text", id: `f-${key}`, value: card[key] || "", placeholder: hint,
+      oninput: e => { card[key] = e.target.value; changed(); }, onfocus: e => { focused = { input: e.target, key }; } }));
+  const pick = (key, label) => {
+    const el = h("select", { onchange: e => { card[key] = e.target.value; changed(); } },
+      h("option", { value: "" }, "None"), state.fields.map(f => h("option", { value: f }, f)));
+    el.value = card[key] || "";
+    return h("label", { className: "field" }, h("span", {}, label), el);
+  };
+  return h("section", { className: "inspector" },
+    h("header", {}, h("h3", {}, `Card ${i + 1}`), h("span", { className: "muted" }, nameOf(card))),
+    h("div", { className: "group" },
+      h("div", { className: "label" }, h("h3", {}, "Text"), h("p", {}, "Two lines. Click a value to insert it where your cursor is.")),
+      h("div", {},
+        h("div", { className: "cols" }, line("details", "First line", "{os}"), line("state", "Second line", "{kernel}")),
+        h("div", { className: "tags", role: "group", "aria-label": "Insert a detected value" },
+          state.fields.map(f => h("button", { className: "tag" + (state.detected[f] ? "" : " none"), title: state.detected[f] || "Not detected on this machine",
+            onclick: () => {
+              const t = focused && focused.input.isConnected ? focused : { input: $("f-details"), key: "details" };
+              const at = t.input.selectionStart ?? t.input.value.length;
+              t.input.value = t.input.value.slice(0, at) + `{${f}}` + t.input.value.slice(t.input.selectionEnd ?? at);
+              card[t.key] = t.input.value; t.input.focus(); t.input.setSelectionRange(at + f.length + 2, at + f.length + 2); changed();
+            } }, f))))),
+    h("div", { className: "group" },
+      h("div", { className: "label" }, h("h3", {}, "Icons"), h("p", {}, "Each shows the logo that matches the value, or a generic icon.")),
+      h("div", { className: "cols" }, pick("large", "Large icon"), pick("small", "Small badge"))),
+    h("details", { className: "more" },
+      h("summary", {}, icon("chevron"), "More options"),
+      h("div", { className: "group" },
+        h("div", { className: "label" }, h("h3", {}, "Duration"), h("p", {}, "How long this card stays up. Five seconds at least.")),
+        h("div", { className: "inline" },
+          h("input", { type: "number", min: 5, "aria-label": "Seconds on screen", value: card.seconds, oninput: e => { card.seconds = e.target.value; changed(); } }),
+          h("span", { className: "muted" }, "seconds"))),
+      h("div", { className: "group" },
+        h("div", { className: "label" }, h("h3", {}, "Card")),
+        h("div", { className: "inline" },
+          h("button", { className: "btn", onclick: () => { cfg.cycle.splice(i + 1, 0, { ...card }); renumber(old => old > i ? old + 1 : old); sel = i + 1; drawPage(); drawRail(); changed(); } }, icon("copy"), "Duplicate"),
+          h("button", { className: "btn danger", onclick: () => removeCard(i) }, icon("x"), "Remove")))));
+}
+
+function pageRotation() {
+  const total = cfg.cycle.reduce((sum, c) => sum + (Number(c.seconds) || 0), 0);
+  return [
+    h("div", { className: "head" },
+      h("div", {}, h("h2", {}, "Rotation"),
+        h("p", {}, cfg.cycle.length ? `${cfg.cycle.length} cards, shown one at a time. A full loop takes ${span(total)}.` : "Your profile shows one card at a time, in order.")),
+      h("div", { className: "menu-wrap" },
+        h("button", { className: "btn", id: "add", "aria-expanded": String(menuOpen), "aria-haspopup": "menu",
+          onclick: e => { e.stopPropagation(); menuOpen = !menuOpen; drawPage(); if (menuOpen) document.querySelector(".menu button").focus(); } }, icon("plus"), "Add card"),
+        menuOpen ? h("div", { className: "menu", role: "menu", onclick: e => e.stopPropagation() },
+          state.presets.map(p => h("button", { role: "menuitem",
+            onclick: () => addCard({ details: p.details, state: p.state, large: p.large, small: p.small, seconds: 30 }) },
+            p.name, h("span", {}, p.details))),
+          h("button", { role: "menuitem", onclick: () => addCard({ details: "", state: "", large: "", small: "", seconds: 30 }) }, "Blank card", h("span", {}, "start from nothing"))) : null)),
+    h("div", { className: "split" }, h("div", { className: "rows", id: "rows" }, rows()), inspector()),
+  ];
+}
+
+/* ---------- other pages ---------- */
+function pageButtons() {
+  return [
+    h("div", { className: "head" }, h("div", {}, h("h2", {}, "Profile buttons"),
+      h("p", {}, "Up to two links that appear under every card, such as your dotfiles or setup page."))),
+    h("div", { className: "list" }, cfg.button.length ? cfg.button.map((b, i) => h("div", { className: "link" },
+      h("label", { className: "field" }, h("span", {}, "Button text"),
+        h("input", { type: "text", maxLength: 32, value: b.label, placeholder: "My dotfiles", oninput: e => { b.label = e.target.value; changed(); } })),
+      h("label", { className: "field" }, h("span", {}, "Link"),
+        h("input", { type: "text", value: b.url, placeholder: "https://", oninput: e => { b.url = e.target.value; changed(); } })),
+      h("button", { className: "btn ghost icon danger", "aria-label": `Remove button ${i + 1}`, title: "Remove",
+        onclick: () => { cfg.button.splice(i, 1); drawPage(); drawRail(); changed(); } }, icon("x"))))
+      : h("div", { className: "empty" }, "No buttons yet.")),
+    h("div", { className: "foot" }, h("button", { className: "btn", disabled: cfg.button.length >= 2,
+      onclick: () => { cfg.button.push({ label: "", url: "https://" }); drawPage(); drawRail(); changed(); } }, icon("plus"),
+      cfg.button.length >= 2 ? "Both buttons are in use" : "Add button")),
+  ];
+}
+
+// Mirrors probe::shown: the ticked ones, else every real one, else all.
+function shownValue(f, list, picked) {
+  if (!list.length) return "";
+  const chosen = list.filter(c => picked.includes(c.text)), real = list.filter(c => !c.virtual);
+  const use = chosen.length ? chosen : real.length ? real : list;
+  if (f === "disk") {   // drives are added up
+    const used = use.reduce((n, c) => n + (c.amount ? c.amount[0] : 0), 0), total = use.reduce((n, c) => n + (c.amount ? c.amount[1] : 0), 0);
+    const gib = 2 ** 30, tib = total >= 1024 * gib;
+    const show = n => tib ? (n / gib / 1024).toFixed(2) + " TiB" : (n / gib).toFixed(1) + " GiB";
+    return total ? `${show(used)} / ${show(total)}` : "";
+  }
+  return [...new Set(use.map(c => c.text))].join(f === "gpu" ? " / " : ", ");
+}
+
+// Sharing with /specs. Looked up once the page is open, and watched while a
+// sign-in is under way in another tab.
+let share = { available: false }, shareTimer;
+async function shareLoad(action) {
+  try {
+    share = await api("/api/share" + (action ? "/" + action : ""), action ? {} : undefined);
+    if (share.error) say(share.error, "bad");
+  } catch (_) { share = { ...share, busy: false }; say("Lost the connection to rigcord.", "bad"); }
+  clearTimeout(shareTimer);
+  if (share.state === "pending") shareTimer = setTimeout(() => shareLoad(), 3000);
+  if (tab === "connection") drawPage();
+}
+function shareAct(action) { share.busy = true; drawPage(); shareLoad(action); }
+
+function pageDetected() {
+  const found = state.fields.filter(f => state.detected[f]).length;
+  return [
+    h("div", { className: "head" }, h("div", {}, h("h2", {}, "Detected values"),
+      h("p", {}, `${found} of ${state.fields.length} values were read from this machine. Replace one that is wrong, or hide it from every card. The terminal is the usual one to fix: it is whatever started rigcord.`))),
+    h("div", { className: "list" }, state.fields.map(f => {
+      const hidden = cfg.fields[f] === "";
+      const list = state.choices[f] || [];
+      // Expand old mode-only picks for the checkboxes. Keep the saved
+      // config untouched until the user actually changes this selection.
+      const picked = (cfg.pick[f] || []).flatMap(p => {
+        const matches = list.filter(c => c.legacyMode === p);
+        return matches.length ? matches.map(c => c.text) : [p];
+      });
+      // Several of one thing (GPUs, displays): tick the ones to show. With
+      // none ticked rigcord shows every real one and skips the virtual ones.
+      const picker = list.length > 1 && h("div", { className: "pick", role: "group", "aria-label": `Which ${f} to show` },
+        list.map(c => h("label", { className: "opt" + (c.virtual ? " virt" : "") },
+          h("input", { type: "checkbox", checked: picked.includes(c.text), disabled: hidden || !!cfg.fields[f], onchange: e => {
+            const next = new Set(picked);
+            if (e.target.checked) next.add(c.text); else next.delete(c.text);
+            if (next.size) cfg.pick[f] = [...next]; else delete cfg.pick[f];
+            drawPage(); changed(); } }),
+          h("span", {}, f === "disk" ? `${c.text}  (${c.name})` : c.name ? `${c.name}: ${c.text}` : c.text),
+          c.virtual && h("em", {}, f === "disk" ? "left out" : "virtual"))),
+        h("p", {}, f === "disk"
+          ? (picked.length ? "Adding up only the ticked drives." : "Nothing ticked: adding up every built-in drive. Removable, read-only and small system partitions are left out.")
+          : (picked.length ? "Showing only the ticked ones." : "Nothing ticked: showing every real one, virtual ones left out.")));
+      const value = shownValue(f, list, picked) || state.detected[f];
+      return h("div", { className: "det" + (f === "resolution" ? " resolution" : "") + (picker ? " many" : "") }, h("h3", {}, f),
+        h("div", { className: "val" + (value ? "" : " none"), title: value || "" }, value || "Not detected"),
+        h("input", { type: "text", "aria-label": `Replace ${f}`, placeholder: "Replace with…", disabled: hidden, value: cfg.fields[f] || "",
+          oninput: e => { if (e.target.value) cfg.fields[f] = e.target.value; else delete cfg.fields[f]; changed(); } }),
+        h("label", { className: "hide" }, "Hide", h("span", { className: "switch" },
+          h("input", { type: "checkbox", checked: hidden, "aria-label": `Hide ${f}`, onchange: e => {
+            if (e.target.checked) cfg.fields[f] = ""; else delete cfg.fields[f]; drawPage(); changed(); } }), h("i"))),
+        picker);
+    })),
+  ];
+}
+
+function pageConnection() {
+  const text = (key, hint, mode) => h("input", { type: "text", value: cfg[key], placeholder: hint, inputMode: mode || "text",
+    oninput: e => { cfg[key] = e.target.value.trim(); drawRail(); changed(); } });
+  const item = (title, help, control) => h("div", { className: "item" },
+    h("div", { className: "label" }, h("h3", {}, title), h("p", {}, help)), h("div", { className: "control" }, control));
+  return [
+    h("div", { className: "head" }, h("div", {}, h("h2", {}, "Discord connection"),
+      h("p", {}, "rigcord works as it is. Change these only to show your activity under an application name of your own, or to use icons of your own."))),
+    h("div", { className: "list" },
+      item("Start at login", "Run rigcord in the background whenever you sign in to this computer.",
+        h("span", { className: "switch" }, h("input", { type: "checkbox", checked: state.autostart, "aria-label": "Start rigcord at login",
+          onchange: async e => {
+            try {
+              const done = await api("/api/autostart/" + (e.target.checked ? "on" : "off"), {});
+              state.autostart = done.autostart;
+              say(done.error || (done.autostart ? "rigcord will start at login" : "rigcord will not start at login"), done.error ? "bad" : "ok");
+            } catch (_) { say("Not changed: lost the connection to rigcord.", "bad"); }
+            drawPage();
+          } }), h("i"))),
+      share.available && item("Answer /specs",
+        share.state === "linked" ? `Linked. While rigcord runs, typing /specs in Discord posts this computer in full: every drive, GPU and display, read at that moment. Nothing is stored anywhere else; unlinking just forgets the link here.`
+          : share.state === "pending" && share.where === "discord" ? "Approve the request that just appeared in your Discord app."
+          : share.state === "pending" ? "Discord is not open, so the sign-in opened in your browser. Finish it in that tab."
+          : "Lets you type /specs in Discord to post this computer's hardware in full. Off until you link. rigcord then posts the card itself when you ask; no hardware details or account are stored on any server.",
+        h("button", { className: "btn", disabled: share.busy, onclick: () => shareAct(share.state === "off" ? "link" : "unlink") },
+          share.state === "linked" ? "Unlink" : share.state === "pending" ? "Cancel" : "Link Discord")),
+      share.available && share.state === "linked" && item("Name on the card", "What this computer is called on its card and in the command's list. Avoid your real name.",
+        text("specs_name", share.name)),
+      share.available && share.state === "linked" && item("Default computer", "With rigcord running on several computers, a plain /specs is answered by this one.",
+        h("span", { className: "switch" }, h("input", { type: "checkbox", checked: cfg.specs_main, "aria-label": "Answer a plain /specs from this computer",
+          onchange: e => { cfg.specs_main = e.target.checked; changed(); } }), h("i"))),
+      share.available && share.state === "linked" && item("Rows on the card", "Untick anything you would rather not post, such as drive paths or the mainboard.",
+        h("div", { className: "rows" }, state.card_rows.map(row => h("label", {},
+          h("input", { type: "checkbox", checked: !cfg.specs_hide.includes(row), onchange: e => {
+            cfg.specs_hide = e.target.checked ? cfg.specs_hide.filter(r => r !== row) : [...cfg.specs_hide, row]; changed(); } }),
+          row[0].toUpperCase() + row.slice(1))))),
+      share.available && share.state === "linked" && item("Allow comparisons", "Lets /specs-compare put this computer next to someone else's in one message. It happens only after the person asked presses Compare in Discord. For that one message, the rows above pass through the service, which keeps nothing.",
+        h("span", { className: "switch" }, h("input", { type: "checkbox", checked: cfg.specs_compare, "aria-label": "Allow comparisons with /specs-compare",
+          onchange: e => { cfg.specs_compare = e.target.checked; changed(); } }), h("i"))),
+      state.games_detected && item("Pause for games", "Clear the presence while a game started through Steam is running, so your profile shows the game. Games from other launchers are not detected.",
+        h("span", { className: "switch" }, h("input", { type: "checkbox", checked: cfg.pause_for_games, "aria-label": "Pause the presence while a Steam game runs",
+          onchange: e => { cfg.pause_for_games = e.target.checked; changed(); } }), h("i"))),
+      state.app && item("Running in the background", "rigcord keeps running after you close this page. Open it again to come back here.",
+        h("button", { className: "btn", onclick: async () => {
+          try { await api("/api/quit", {}); } catch (_) {}
+          say("rigcord has quit. You can close this page.", "bad");
+          document.body.classList.add("gone");
+        } }, "Quit rigcord")),
+      item("Application ID", "Leave empty to appear as rigcord. An application of your own, from the Discord developer portal, shows its name as the title instead.", text("client_id", state.defaults.client_id, "numeric")),
+      item("Icon address", "Leave empty to use rigcord's published icons. Set it to serve a database of your own.", text("icon_base_url", state.defaults.icon_base_url)),
+      item("Database updates", "Fetch new entries from the icon address when rigcord starts and once a day.",
+        h("span", { className: "switch" }, h("input", { type: "checkbox", checked: cfg.update_database, "aria-label": "Update the database automatically",
+          onchange: e => { cfg.update_database = e.target.checked; changed(); } }), h("i"))),
+      item("New versions", `Look once a day for a newer rigcord and say so here. This is version ${state.version}.`,
+        h("span", { className: "switch" }, h("input", { type: "checkbox", checked: cfg.check_updates, "aria-label": "Look for new versions",
+          onchange: e => { cfg.check_updates = e.target.checked; changed(); } }), h("i"))),
+      item("Install new versions", "Download a new version from GitHub, check it and switch to it, without asking. Copies from a package manager are left to it.",
+        h("span", { className: "switch" }, h("input", { type: "checkbox", checked: cfg.install_updates, "aria-label": "Install new versions automatically",
+          onchange: e => { cfg.install_updates = e.target.checked; changed(); } }), h("i"))),
+      item("Original artwork", "Where an entry has no logo of its own, show the original FetchCord's artwork. Those cards appear under that application's name.",
+        h("span", { className: "switch" }, h("input", { type: "checkbox", checked: cfg.legacy_apps, "aria-label": "Use original artwork as a fallback",
+          onchange: e => { cfg.legacy_apps = e.target.checked; changed(); } }), h("i"))),
+      item("fastfetch program", "Used to read your system. Leave empty to use built-in detection only.", text("fastfetch", "fastfetch"))),
+  ];
+}
+
+function drawPage() {
+  put($("page"), { rotation: pageRotation, buttons: pageButtons, detected: pageDetected, connection: pageConnection }[tab]());
+}
+
+/* ---------- preview ---------- */
+function drawPreview() {
+  const count = cfg.cycle.length, live = shown.cards.length;
+  $("sum").textContent = shown.error ? "Fix the problem below to see your cards."
+    : !count ? "Add a card to see it here."
+    : `Card ${sel + 1} of ${count}, ${nameOf(cfg.cycle[sel])}` + (live < count ? `. ${count - live} will not show.` : "");
+  $("prev").disabled = sel <= 0; $("next").disabled = sel >= count - 1;
+  put($("strip"), cfg.cycle.map((card, i) => h("button", { className: (i === sel ? "on" : "") + (skipFor(i + 1) ? " off" : ""),
+    style: `flex-grow:${Number(card.seconds) || 1}`, "aria-label": `Preview card ${i + 1}`, title: `${i + 1}. ${nameOf(card)}`, onclick: () => select(i) })));
+
+  const notes = [];
+  if (shown.error) notes.push(h("div", { className: "note bad" }, icon("alert"), h("span", {}, shown.error)));
+  for (const w of shown.warnings) notes.push(h("div", { className: "note" }, icon("alert"), h("span", {}, w[0].toUpperCase() + w.slice(1) + ".")));
+  put($("notes"), notes);
+  if (shown.error) return put($("stage"));
+
+  const pick = sentFor(sel + 1), skip = skipFor(sel + 1);
+  const member = (line) => h("div", { className: "member" }, h("div", { className: "avatar" }, icon("pad")),
+    h("div", { className: "who" }, h("b", {}, "You"), h("span", {}, line)));
+  if (!pick) return put($("stage"), h("div", { className: "discord" }, member("Online"),
+    h("div", { className: "activity" }, h("div", { className: "hole" },
+      skip ? `This card will not show: ${skip.reason}.` : "Nothing to show yet."))));
+
+  const a = pick.activity, art = a.assets || {};
+  const image = (src, cls, standIn) => !src ? null : src.startsWith("/") ? h("img", { className: cls, src, alt: "" })
+    : h("div", { className: cls + " standin", title: "Artwork stored in the original FetchCord's Discord application" }, standIn);
+  const s = a.timestamps ? Math.max(0, Math.floor(Date.now() / 1000) - a.timestamps.start) : null;
+  const two = n => String(n).padStart(2, "0");
+  const app = pick.legacy ? "Original FetchCord app" : cfg.client_id ? "Your Discord app" : "rigcord";
+  const roster = a.status_display_type === 2 ? a.details : a.status_display_type === 1 ? a.state : app;
+  put($("stage"), h("div", { className: "discord" }, member(`Playing ${roster}`),
+    h("div", { className: "activity" },
+      h("div", { className: "kind" }, "Playing"),
+      h("div", { className: "body" },
+        art.large_image ? h("div", { className: "art" }, image(art.large_image, "big", "original artwork"), image(art.small_image, "mini", "")) : null,
+        h("div", { className: "lines" }, h("div", { className: "name" }, app),
+          a.details ? h("div", {}, a.details) : null, a.state ? h("div", {}, a.state) : null,
+          s == null ? null : h("div", { className: "clock" }, icon("pad"), `${Math.floor(s / 3600)}:${two(Math.floor(s / 60) % 60)}:${two(s % 60)}`))),
+      a.buttons ? h("div", { className: "pills" }, a.buttons.map(b => h("span", {}, b.label))) : null)));
+}
+
+/* ---------- data ---------- */
+async function refresh() {
+  const mine = ++latest;
+  let result;
+  try { result = await api("/api/preview", payload()); }
+  catch (e) { result = { error: "Lost the connection to rigcord. Run `rigcord ui` again, then reload this page." }; }
+  if (mine !== latest) return; // a newer answer is on its way; don't draw over it
+  shown = result.error ? { cards: [], skipped: [], warnings: [], error: result.error.replace(/\bcycle (\d+)/g, "Card $1") } : result;
+  // Refresh the list without touching the form being typed in.
+  if (tab === "rotation" && $("rows")) put($("rows"), rows());
+  drawPreview(); drawRail();
+}
+
+async function save() {
+  clearTimeout(timer);
+  try {
+    const result = await api("/api/save", payload());
+    await refresh();
+    if (result.error) return say("Not saved: " + result.error.split("\n")[0], "bad");
+    $("file").textContent = state.path;
+    say("Saved. A running rigcord picks it up within one loop.", "ok");
+  } catch (e) { say("Not saved: lost the connection to rigcord.", "bad"); }
+}
+
+async function start() {
+  put($("prev"), icon("left")); put($("next"), icon("right"));
+  $("save-key").textContent = /Mac/.test(navigator.platform) ? "⌘S" : "Ctrl S";
+  state = await api("/api/state");
+  const c = state.config;
+  cfg = { client_id: c.client_id || "", icon_base_url: c.icon_base_url || "", specs_url: c.specs_url || "", specs_name: c.specs_name || "", specs_main: !!c.specs_main, specs_hide: c.specs_hide || [], specs_compare: c.specs_compare !== false, check_updates: c.check_updates !== false, install_updates: c.install_updates !== false, pause_for_games: !!c.pause_for_games, update_database: c.update_database, legacy_apps: c.legacy_apps, fastfetch: c.fastfetch,
+    fields: { ...c.fields }, pick: Object.fromEntries(Object.entries(c.pick || {}).map(([k, v]) => [k, [...v]])), button: (c.button || []).map(b => ({ ...b })), cycle: c.cycle.map(x => ({ ...x })) };
+  $("file").textContent = state.exists ? state.path : `${state.path} (created when you save)`;
+  $("save").onclick = save;
+  $("prev").onclick = () => select(sel - 1); $("next").onclick = () => select(sel + 1);
+  document.addEventListener("click", () => { if (menuOpen) { menuOpen = false; drawPage(); } });
+  document.addEventListener("keydown", e => {
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") { e.preventDefault(); save(); }
+    if (e.key === "Escape" && menuOpen) { menuOpen = false; drawPage(); $("add").focus(); }
+  });
+  drawRail(); drawPage(); drawPreview();
+  await refresh();
+  shareLoad();
+  if (state.error) say(state.error.split("\n")[0], "bad");
+  else if (state.skipped.length) say(`Left out, as this version does not know it: ${state.skipped.join("; ")}. Saving keeps the old file as config.toml.old.`, "bad");
+  else if (state.fastfetch_note) say(state.fastfetch_note[0].toUpperCase() + state.fastfetch_note.slice(1), "");
+}
+start().catch(e => say("Could not load: " + e.message, "bad"));
+</script>
+</body>
+</html>

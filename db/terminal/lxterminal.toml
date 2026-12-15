@@ -1,0 +1,3 @@
+name = "LXTerminal"
+match = ['\blxterminal\b']
+app_id = "745701997503840380"

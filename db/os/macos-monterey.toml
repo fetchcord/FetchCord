@@ -1,0 +1,4 @@
+name = "macOS Monterey"
+match = ['\bmonterey\b', '\bmacos 12\b']
+icon = "macos-monterey.png"
+priority = 1

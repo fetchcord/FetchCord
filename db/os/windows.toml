@@ -1,0 +1,4 @@
+name = "Windows"
+match = ['\bwindows\b']
+icon = "windows.png"
+priority = -10

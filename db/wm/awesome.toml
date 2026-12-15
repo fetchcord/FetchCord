@@ -1,0 +1,3 @@
+name = "awesome"
+match = ['\bawesome\b']
+icon = "awesomewm.png"

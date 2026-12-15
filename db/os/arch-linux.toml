@@ -1,0 +1,4 @@
+name = "Arch Linux"
+match = ['\barch\b', '\barchlinux\b']
+icon = "archlinux.png"
+app_id = "740476198437650473"

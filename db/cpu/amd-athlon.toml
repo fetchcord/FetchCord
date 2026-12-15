@@ -1,0 +1,4 @@
+name = "AMD Athlon"
+match = ['\bathlon\b']
+icon = "amd.png"
+app_id = "870365152401293452"

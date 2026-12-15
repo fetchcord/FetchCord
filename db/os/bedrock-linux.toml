@@ -1,0 +1,3 @@
+name = "Bedrock Linux"
+match = ['\bbedrock\b']
+app_id = "749015250904416287"

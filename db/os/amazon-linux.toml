@@ -1,0 +1,3 @@
+name = "Amazon Linux"
+match = ['\bamazon\b']
+app_id = "749014983920320583"

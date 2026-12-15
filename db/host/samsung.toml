@@ -1,0 +1,3 @@
+name = "Samsung"
+match = ['\bsamsung\b', '\bgalaxy book\b']
+icon = "samsung.png"

@@ -1,0 +1,4 @@
+name = "Fedora"
+match = ['\bfedora\b']
+icon = "fedora.png"
+app_id = "740485660703719464"

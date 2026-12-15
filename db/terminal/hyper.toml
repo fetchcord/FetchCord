@@ -1,0 +1,3 @@
+name = "Hyper"
+match = ['\bhyper\b']
+icon = "hyper.png"

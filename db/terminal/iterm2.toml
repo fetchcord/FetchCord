@@ -1,0 +1,3 @@
+name = "iTerm2"
+match = ['\biterm']
+icon = "iterm2.png"

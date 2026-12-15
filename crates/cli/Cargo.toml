@@ -1,0 +1,39 @@
+[package]
+name = "rigcord"
+version = "0.5.1"
+default-run = "rigcord"
+edition.workspace = true
+license.workspace = true
+description = "Show your system information as Discord Rich Presence"
+
+[[bin]]
+name = "rigcord"
+path = "src/main.rs"
+
+[[bin]]
+name = "rigcord-app"
+path = "src/app_main.rs"
+test = false
+
+[dependencies]
+# The tray icon of the background app; on Linux through D-Bus, without GTK.
+tray-icon = { version = "0.28", default-features = false, features = ["ksni"] }
+db = { path = "../db" }
+probe = { path = "../probe" }
+rpc = { path = "../rpc" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tiny_http = "0.12"
+toml = "0.8"
+ureq = { version = "2", default-features = false, features = ["tls"] }
+# Checks the checksum of an update; already here as part of TLS.
+ring = "0.17"
+# The open connection to the /specs service.
+tungstenite = { version = "0.30", default-features = false, features = ["handshake", "rustls-tls-webpki-roots"] }
+
+[build-dependencies]
+db = { path = "../db" }
+serde_json = "1"
+
+[target.'cfg(any(windows, target_os = "macos"))'.dependencies]
+tao = { version = "0.38", default-features = false }

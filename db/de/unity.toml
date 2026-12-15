@@ -1,0 +1,3 @@
+name = "Unity"
+match = ['\bunity\b']
+icon = "unity.png"

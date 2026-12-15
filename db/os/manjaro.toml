@@ -1,0 +1,4 @@
+name = "Manjaro"
+match = ['\bmanjaro']
+icon = "manjaro.png"
+app_id = "740614258177605642"

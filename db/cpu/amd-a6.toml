@@ -1,0 +1,4 @@
+name = "AMD A6"
+match = ['\ba6-\d', '\ba6\b.*\bapu\b']
+icon = "amd.png"
+app_id = "820711517715693608"

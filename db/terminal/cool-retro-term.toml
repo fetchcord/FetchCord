@@ -1,0 +1,3 @@
+name = "cool-retro-term"
+match = ['\bcool-retro-term\b']
+app_id = "741731097498353794"

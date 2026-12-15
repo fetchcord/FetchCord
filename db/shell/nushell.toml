@@ -1,0 +1,3 @@
+name = "Nushell"
+match = ['\bnu(shell)?\b']
+icon = "nushell.png"

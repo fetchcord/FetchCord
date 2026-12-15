@@ -1,0 +1,3 @@
+name = "Raspberry Pi"
+match = ['\braspberry pi\b']
+icon = "raspberrypi.png"

@@ -1,0 +1,3 @@
+name = "bspwm"
+match = ['\bbspwm\b']
+icon = "bspwm.png"

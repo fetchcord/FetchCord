@@ -1,0 +1,4 @@
+name = "Gentoo"
+match = ['\bgentoo\b', '\bfuntoo\b']
+icon = "gentoo.png"
+app_id = "740484380652208140"
