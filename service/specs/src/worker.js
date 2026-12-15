@@ -297,11 +297,57 @@ export function sideBySide(first, a, second, b) {
   const fields = [...new Set([...left.keys(), ...right.keys()])].slice(0, 20).map(name => ({
     name, value: `${line(first, left.get(name))}\n${line(second, right.get(name))}`.slice(0, 1024),
   }));
+  const ruling = verdict(first, left, second, right);
+  if (ruling) fields.push({ name: "Verdict", value: ruling });
   return {
     title: `${clean(a.title, 32) || "Computer"} and ${clean(b.title, 32) || "Computer"}`,
     description: `<@${first}> and <@${second}>`,
     color: 0x7b86f5, fields, footer: { text: "rigcord" },
   };
+}
+
+// What the two cards can be judged on: the row, how to read a number out of
+// it, and what having more of it means. Only numbers found this way are
+// repeated, never a computer's own text.
+const SIZES = { MiB: 1, GiB: 1024, TiB: 1024 ** 2 };
+function total(value) {   // the second half of "8.9 GiB / 62.5 GiB"
+  const match = /\/ (\d{1,6}(?:\.\d{1,2})?) (MiB|GiB|TiB)\b/.exec(value);
+  return match && { amount: match[1] * SIZES[match[2]], text: `${match[1]} ${match[2]}` };
+}
+function awake(value) {   // "3d 4h", "4h 12m", "12m"
+  const match = /^(?:(\d{1,5})d)? ?(?:(\d{1,2})h)? ?(?:(\d{1,2})m)?$/.exec(value);
+  const [days, hours, minutes] = (match ?? []).slice(1).map(n => Number(n ?? 0));
+  return match && value && { amount: days * 1440 + hours * 60 + minutes, text: match[0], days };
+}
+function age(value) {   // "412 days ago"
+  const match = /^(\d{1,5}) days? ago$/.exec(value);
+  return match && { amount: Number(match[1]), text: `${match[1]} day${match[1] === "1" ? "" : "s"}` };
+}
+const CONTESTS = [
+  ["Memory", total, "More memory"],
+  ["Storage", total, "More storage"],
+  ["Uptime", awake, "Longest without a reboot", winner => winner.days >= 30 ? " Please reboot." : ""],
+  ["Installed", age, "Longest without reinstalling", (winner, loser) => loser.amount < 7 ? " The other one just moved in." : ""],
+];
+
+/** The closing line of a comparison. A row that either computer leaves out
+ * is not judged, and differences too small to matter are a tie. */
+function verdict(first, left, second, right) {
+  const lines = [], wins = { [first]: 0, [second]: 0 };
+  for (const [row, read, title, remark] of CONTESTS) {
+    const a = read(left.get(row) ?? ""), b = read(right.get(row) ?? "");
+    if (!a || !b) continue;
+    if (Math.abs(a.amount - b.amount) <= Math.max(a.amount, b.amount) * 0.02) {
+      lines.push(`${title}: a tie`);
+      continue;
+    }
+    const [id, winner, loser] = a.amount > b.amount ? [first, a, b] : [second, b, a];
+    wins[id]++;
+    lines.push(`${title}: <@${id}>, ${winner.text} to ${loser.text}.${remark?.(winner, loser) ?? ""}`);
+  }
+  const sweep = lines.length >= 3 && [first, second].find(id => wins[id] === lines.length);
+  if (sweep) lines.push(`A clean sweep for <@${sweep}>.`);
+  return lines.join("\n");
 }
 
 /* ---------- home page ---------- */

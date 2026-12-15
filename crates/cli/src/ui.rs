@@ -273,6 +273,7 @@ impl Ui<'_> {
 
         let probe = Probe {
             fastfetch: Some(config.fastfetch.clone()).filter(|f| !f.is_empty()),
+            gpu_sensors: true,
             ..Probe::default()
         };
         let snapshot = probe.snapshot();

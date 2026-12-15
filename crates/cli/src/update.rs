@@ -135,6 +135,9 @@ mod release_tests {
         assert!(newer("0.3.2", "0.3.1"));
         assert!(!newer("0.3.1", "0.3.1"));
         assert!(!newer("0.3.0", "0.3.1"));
+        // A test build hears about the release it was a test for, not older ones.
+        assert!(newer("0.5.0", "0.5.0-test"));
+        assert!(!newer("0.4.1", "0.5.0-test"));
     }
 }
 

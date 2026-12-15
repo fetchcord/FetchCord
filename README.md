@@ -34,7 +34,13 @@ cargo run -p rigcord               # run until Ctrl+C
 cargo run -p rigcord -- ui         # settings page in your browser
 cargo run -p rigcord -- report     # what was detected, and which logos matched
 cargo run -p rigcord -- --dry-run  # print what would be sent, then exit
+cargo run -p rigcord -- doctor     # check everything it depends on
 ```
+
+If something does not work, start with `rigcord doctor`. It checks the
+settings file, fastfetch, Discord, the icon address and the `/specs` link,
+and says what to do about each problem. Its output names no account, hostname
+or home folder, so it can go straight into a bug report.
 
 [fastfetch](https://github.com/fastfetch-cli/fastfetch) is used for detection when it is installed. Without it, a built-in fallback covers the basics.
 
@@ -76,6 +82,31 @@ Without fastfetch installed, rigcord asks the system itself: on macOS and
 Windows it finds the model, GPU, displays and battery as well as the basics.
 With fastfetch it also knows the terminal, package count and more.
 
+### GPU load, memory and temperature
+
+`{gpu-usage}`, `{gpu-memory}` and `{gpu-temp}` describe the main GPU; the
+**Graphics usage** card uses all three. What exists depends on the maker,
+driver and system. A number the GPU does not report is left out, along with
+the line it is on.
+
+- **With fastfetch**, rigcord shows whatever it reports, on every system.
+- **On Linux**, the kernel fills the gaps: AMD cards report all three
+  without fastfetch. Intel cards have no load figure of their own, so rigcord
+  adds up the GPU time of your programs; the desktop's compositor usually
+  cannot be counted.
+- **For NVIDIA without fastfetch**, `nvidia-smi` is asked instead.
+
+They are only read when a card, `/specs` or the settings page shows them,
+because asking can wake a laptop's sleeping GPU. This has been tried on an
+Intel Arc on Linux; reports from other cards and systems are welcome.
+
+### Install age
+
+`{install-age}` is how long ago the system was installed, such as `412 days`.
+It is the age of the root filesystem on Linux, of the first-run setup on
+macOS, and the oldest install date in the registry on Windows. Restoring a
+disk image or moving to a new drive can make it wrong.
+
 ## Answering /specs
 
 Rich Presence has room for two lines. With `/specs`, typing the command in
@@ -99,8 +130,10 @@ drives, the mainboard or anything else you would rather keep to yourself.
 `/specs-compare @someone` puts your computer next to theirs in one message.
 Both of you need rigcord running and linked. Nothing is read from either
 computer until the person you asked presses **Compare**; they can also
-decline, and **Allow comparisons** in the settings page turns it off
-altogether.
+decline. It ends with a verdict: who has more memory and storage, and who has
+gone longest without a reboot or a reinstall. Rows either of you hides are
+not judged. **Allow comparisons** in the settings page turns comparing
+off altogether.
 
 With rigcord on several computers, the command's `computer` option lists the
 ones running, and **Default computer** decides which answers a plain `/specs`.

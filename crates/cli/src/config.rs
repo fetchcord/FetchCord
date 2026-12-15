@@ -58,6 +58,7 @@ fastfetch = "fastfetch"
 #
 # Fields: os kernel cpu gpu memory packages shell terminal de wm host chassis
 #         resolution battery disk cpu-usage memory-usage swap uptime hostname
+#         gpu-usage gpu-memory gpu-temp install-age
 
 [[cycle]]
 details = "{os}"
@@ -167,7 +168,7 @@ fn default_seconds() -> u64 {
 
 /// Ready-made cards, offered by the settings page. The first five are the
 /// default rotation.
-pub const PRESETS: [(&str, &str, &str, &str, &str); 13] = [
+pub const PRESETS: [(&str, &str, &str, &str, &str); 15] = [
     ("System", "{os}", "{kernel}", "os", "de"),
     ("Processor", "{cpu}", "{gpu}", "cpu", "gpu"),
     ("Memory", "{memory} RAM", "{disk} disk", "memory", "disk"),
@@ -181,6 +182,8 @@ pub const PRESETS: [(&str, &str, &str, &str, &str); 13] = [
     ("Battery", "Battery {battery}", "{host}", "battery", "chassis"),
     ("Uptime", "up {uptime}", "{kernel}", "uptime", "kernel"),
     ("This machine", "{os} on {hostname}", "{host}", "os", "hostname"),
+    ("Graphics usage", "GPU {gpu-usage} · {gpu-temp}", "VRAM {gpu-memory}", "gpu", "gpu-usage"),
+    ("Install age", "Installed {install-age} ago", "{os}", "os", "install-age"),
 ];
 
 impl Cycle {
@@ -234,6 +237,17 @@ impl Config {
     /// The /specs service, if there is one to use; always ends in `/`.
     pub fn specs_base(&self) -> Option<&str> {
         self.specs_url.as_deref().or(Some(DEFAULT_SPECS_URL)).filter(|url| !url.is_empty())
+    }
+
+    /// Whether any card uses what the GPU's sensors report.
+    pub fn shows_gpu_sensors(&self) -> bool {
+        let sensor = |field: Field| matches!(field, Field::GpuUsage | Field::GpuMemory | Field::GpuTemp);
+        self.cycles.iter().any(|cycle| {
+            let in_text = [&cycle.details, &cycle.state].into_iter().flatten().any(|template| {
+                parse_template(template).is_ok_and(|parts| parts.iter().any(|part| matches!(part, Part::Field(f) if sensor(*f))))
+            });
+            in_text || [&cycle.large, &cycle.small].into_iter().flatten().any(|name| name.parse().is_ok_and(sensor))
+        })
     }
 
     /// Where icons are loaded from; always ends in `/`.

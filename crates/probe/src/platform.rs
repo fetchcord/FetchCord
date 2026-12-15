@@ -83,7 +83,7 @@ fn query() -> Found {
 
 /// Run a system tool and return what it printed, or nothing if it is
 /// missing, fails or takes too long.
-fn capture(program: &str, args: &[&str]) -> Option<String> {
+pub(crate) fn capture(program: &str, args: &[&str]) -> Option<String> {
     let mut command = Command::new(program);
     #[cfg(windows)]
     {

@@ -103,6 +103,28 @@ pub fn link_in_app(base: &str, ready: impl FnOnce()) -> Result<String, InApp> {
     }
 }
 
+/// How this computer's link is doing.
+pub enum Check {
+    NotLinked,
+    Accepted,
+    Refused,
+    Unreachable(String),
+}
+
+/// Show the pass to the service without opening the real connection, which
+/// would push out the copy of rigcord that is using it.
+pub fn check(base: &str, config_path: &Path) -> Check {
+    let Some(pass) = pass(config_path) else { return Check::NotLinked };
+    match agent().get(&format!("{base}v1/live")).set("Authorization", &format!("Bearer {pass}")).call() {
+        Err(ureq::Error::Status(401, _)) => Check::Refused,
+        // "Expected a WebSocket": the pass was checked first, and is good.
+        Err(ureq::Error::Status(426, _)) => Check::Accepted,
+        Err(ureq::Error::Status(code, _)) => Check::Unreachable(format!("the service answered with status {code}")),
+        Err(_) => Check::Unreachable("the service could not be reached".to_owned()),
+        Ok(_) => Check::Unreachable("the service gave an answer that makes no sense".to_owned()),
+    }
+}
+
 /// The Discord sign-in address that ends with the service sending a pass
 /// back to this computer's settings page on `port`. `word` is a one-time
 /// secret the settings page checks when the pass arrives.
@@ -169,8 +191,8 @@ pub fn name(config: &Config, snapshot: &Snapshot) -> String {
 }
 
 /// The rows a card can have, as named in `specs_hide`.
-pub const CARD_ROWS: [&str; 12] = [
-    "system", "computer", "processor", "graphics", "memory", "storage", "drives", "displays", "desktop", "shell", "battery", "uptime",
+pub const CARD_ROWS: [&str; 13] = [
+    "system", "computer", "processor", "graphics", "memory", "storage", "drives", "displays", "desktop", "shell", "battery", "uptime", "installed",
 ];
 
 /// The card: everything on one message, each drive and display on its own line.
@@ -206,12 +228,27 @@ pub fn card(config: &Config, snapshot: &Snapshot, database: &Database) -> Value 
         if items.is_empty() { get(field) } else { Some(items.join("\n")) }
     };
     let drives = list(Field::Disk);
+    // What the main GPU is doing right now. With several GPUs, say which.
+    let sensors: Vec<String> = [
+        get(Field::GpuUsage).map(|usage| format!("{usage} used")),
+        get(Field::GpuMemory),
+        get(Field::GpuTemp),
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
+    let graphics = lines(Field::Gpu).map(|gpus| match (&snapshot.gpu_measured, sensors.is_empty()) {
+        (_, true) => gpus,
+        (Some(name), _) if gpus.contains('\n') => format!("{gpus}\n{name}: {}", sensors.join(" · ")),
+        (None, _) if gpus.contains('\n') => gpus,
+        _ => format!("{gpus}\n{}", sensors.join(" · ")),
+    });
 
-    let rows: [(&str, Option<String>, bool); 12] = [
+    let rows: [(&str, Option<String>, bool); 13] = [
         ("System", pair(get(Field::Os), get(Field::Kernel)), false),
         ("Computer", pair(get(Field::Host), get(Field::Chassis)), false),
         ("Processor", pair(get(Field::Cpu), get(Field::CpuUsage).map(|u| format!("{u} used"))), false),
-        ("Graphics", lines(Field::Gpu), false),
+        ("Graphics", graphics, false),
         ("Memory", pair(get(Field::Memory), get(Field::Swap).map(|s| format!("swap {s}"))), true),
         ("Storage", get(Field::Disk), true),
         ("Drives", (!drives.is_empty()).then(|| drives.join("\n")), false),
@@ -220,6 +257,7 @@ pub fn card(config: &Config, snapshot: &Snapshot, database: &Database) -> Value 
         ("Shell", pair(get(Field::Shell), get(Field::Terminal)), true),
         ("Battery", get(Field::Battery), true),
         ("Uptime", get(Field::Uptime), true),
+        ("Installed", get(Field::InstallAge).map(|age| format!("{age} ago")), true),
     ];
     let fields: Vec<Value> = rows
         .into_iter()
@@ -284,8 +322,9 @@ fn connect(base: &str, pass: &str, name: &str, main: bool) -> Result<Socket, Str
 }
 
 /// Run for as long as rigcord does: while this computer is linked, stay
-/// connected and answer each /specs. `snapshot` reads the machine afresh.
-pub fn listen(config_path: PathBuf, database: Database, snapshot: impl Fn(&Config) -> Snapshot) {
+/// connected and answer each /specs. `snapshot` reads the machine afresh;
+/// its second argument asks for everything, which a card needs.
+pub fn listen(config_path: PathBuf, database: Database, snapshot: impl Fn(&Config, bool) -> Snapshot) {
     let mut complained = String::new();
     loop {
         let config = Config::load(Some(config_path.clone())).unwrap_or_default();
@@ -293,7 +332,7 @@ pub fn listen(config_path: PathBuf, database: Database, snapshot: impl Fn(&Confi
             std::thread::sleep(Duration::from_secs(5));
             continue;
         };
-        let name = name(&config, &snapshot(&config));
+        let name = name(&config, &snapshot(&config, false));
         let settings = (base.to_owned(), pass.clone(), name.clone(), config.specs_main);
         match connect(base, &pass, &name, config.specs_main) {
             Ok(mut socket) => {
@@ -308,7 +347,7 @@ pub fn listen(config_path: PathBuf, database: Database, snapshot: impl Fn(&Confi
                             if let Some(id) = message["want"]["id"].as_str().filter(|id| id.len() <= 64) {
                                 let config = Config::load(Some(config_path.clone())).unwrap_or_default();
                                 if config.specs_compare {
-                                    let card = card(&config, &snapshot(&config), &database);
+                                    let card = card(&config, &snapshot(&config, true), &database);
                                     let answer = json!({ "card": { "id": id, "title": card["title"], "fields": card["fields"] } });
                                     if socket.send(Message::text(answer.to_string())).is_err() {
                                         break;
@@ -318,7 +357,7 @@ pub fn listen(config_path: PathBuf, database: Database, snapshot: impl Fn(&Confi
                             let ask = &message["ask"];
                             if let (Some(application), Some(token)) = (ask["application"].as_str(), ask["token"].as_str()) {
                                 let config = Config::load(Some(config_path.clone())).unwrap_or_default();
-                                let card = card(&config, &snapshot(&config), &database);
+                                let card = card(&config, &snapshot(&config, true), &database);
                                 if let Err(e) = reply(application, token, &card) {
                                     eprintln!("/specs: {e}");
                                 }
@@ -340,7 +379,7 @@ pub fn listen(config_path: PathBuf, database: Database, snapshot: impl Fn(&Confi
                         let now = (
                             config.specs_base().unwrap_or_default().to_owned(),
                             self::pass(&config_path).unwrap_or_default(),
-                            self::name(&config, &snapshot(&config)),
+                            self::name(&config, &snapshot(&config, false)),
                             config.specs_main,
                         );
                         if now != settings {
@@ -428,6 +467,28 @@ mod tests {
 
         config.specs_name = Some("  Battlestation  ".into());
         assert_eq!(name(&config, &snapshot), "Battlestation");
+    }
+
+    #[test]
+    fn graphics_row_carries_the_sensors_and_names_the_gpu_when_there_are_two() {
+        let mut snapshot = Snapshot::default();
+        snapshot.fields.insert(Field::Gpu, "Intel Arc B580".into());
+        snapshot.fields.insert(Field::GpuMemory, "1.3 GiB / 11.9 GiB".into());
+        snapshot.fields.insert(Field::GpuTemp, "51 °C".into());
+        snapshot.fields.insert(Field::InstallAge, "412 days".into());
+        snapshot.gpu_measured = Some("Intel Arc B580".into());
+        let (config, db) = (Config::default(), database());
+        let row = |snapshot: &Snapshot, n: usize| card(&config, snapshot, &db)["fields"][n]["value"].clone();
+        assert_eq!(row(&snapshot, 0), "Intel Arc B580\n1.3 GiB / 11.9 GiB · 51 °C");
+        assert_eq!(row(&snapshot, 1), "412 days ago");
+
+        let gpus = ["Intel Arc B580", "Intel UHD Graphics 770"];
+        let list = gpus.map(|text| probe::Choice { text: text.into(), name: None, is_virtual: false, amount: None });
+        snapshot.choices.insert(Field::Gpu, list.into());
+        assert_eq!(
+            row(&snapshot, 0),
+            "Intel Arc B580\nIntel UHD Graphics 770\nIntel Arc B580: 1.3 GiB / 11.9 GiB · 51 °C"
+        );
     }
 
     #[test]

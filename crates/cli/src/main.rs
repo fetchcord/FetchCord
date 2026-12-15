@@ -1,5 +1,6 @@
 mod autostart;
 mod config;
+mod doctor;
 mod presence;
 mod games;
 mod share;
@@ -31,6 +32,7 @@ usage:
                        started again, it reopens the page of the running copy
   rigcord --dry-run    print what would be sent to Discord, then exit
   rigcord report       show what was detected and which icons matched
+  rigcord doctor       check everything rigcord depends on, and say what is wrong
   rigcord ui           open the settings page in your browser
   rigcord init         write a default config file
   rigcord autostart enable     start rigcord whenever you log in
@@ -175,6 +177,11 @@ fn run(mut args: Vec<String>) -> Result<(), String> {
             report(&config, &load_database(db_path.as_deref())?);
             Ok(())
         }
+        ["doctor"] => {
+            let path = config_path.clone().or_else(config::default_path);
+            let database = load_database(db_path.as_deref())?;
+            doctor::run(path.as_deref(), Config::load(config_path), &database, |config| snapshot(config, true))
+        }
         [] | ["run"] => {
             let config = Config::load(config_path.clone())?;
             let database = load_database(db_path.as_deref())?;
@@ -207,9 +214,12 @@ fn load_database(path: Option<&Path>) -> Result<Database, String> {
     Database::from_json(&json).map_err(|e| format!("{}: {e}", path.display()))
 }
 
-fn snapshot(config: &Config) -> Snapshot {
+/// Read the machine. `everything` includes the GPU's sensors even when no
+/// card shows them.
+fn snapshot(config: &Config, everything: bool) -> Snapshot {
     let probe = Probe {
         fastfetch: Some(config.fastfetch.clone()).filter(|f| !f.is_empty()),
+        gpu_sensors: everything || config.shows_gpu_sensors(),
         ..Probe::default()
     };
     let mut snapshot = probe.snapshot();
@@ -233,7 +243,7 @@ fn init(path: Option<PathBuf>) -> Result<(), String> {
 }
 
 fn report(config: &Config, database: &Database) {
-    let snapshot = snapshot(config);
+    let snapshot = snapshot(config, true);
     if let Some(error) = &snapshot.fastfetch_error {
         println!("note: {error}; using built-in detection only\n");
     }
@@ -271,7 +281,7 @@ fn report(config: &Config, database: &Database) {
 }
 
 fn print_plan(config: &Config, database: &Database) {
-    let plan = presence::plan(config, &snapshot(config), database);
+    let plan = presence::plan(config, &snapshot(config, false), database);
     for cycle in &plan.cycles {
         println!(
             "card {}: {}s through {} application {}",
@@ -332,7 +342,7 @@ fn run_presence(
             database = newer;
         }
         // Re-probe once per rotation: memory, battery and disk move.
-        let plan = presence::plan(&config, &snapshot(&config), &database);
+        let plan = presence::plan(&config, &snapshot(&config, false), &database);
         let notes = plan.notes();
         if notes != shown_notes {
             for note in &notes {

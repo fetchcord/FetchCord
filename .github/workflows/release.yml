@@ -1,10 +1,12 @@
 name: Release
 
 # Push a tag like v0.1.0 to build binaries for every system and attach them
-# to a GitHub release.
+# to a GitHub release. Push a branch like test-0.5.0 to only build them: the
+# files are then kept with that run for someone to try, and nothing is released.
 on:
   push:
     tags: ["v*"]
+    branches: ["test-*"]
 
 permissions:
   contents: write
@@ -86,6 +88,7 @@ jobs:
 
   publish:
     name: Publish release
+    if: github.ref_type == 'tag'
     needs: build
     runs-on: ubuntu-latest
     steps:

@@ -4,6 +4,8 @@
 //! whatever it left out, and stands in alone when fastfetch is missing.
 
 pub mod fastfetch;
+pub mod gpu;
+pub mod install;
 pub mod native;
 pub mod platform;
 #[cfg(windows)]
@@ -36,12 +38,18 @@ pub enum Field {
     MemoryUsage,
     Swap,
     Uptime,
+    /// What the main GPU reports right now; see [`gpu`].
+    GpuUsage,
+    GpuMemory,
+    GpuTemp,
+    /// How long ago the system was installed.
+    InstallAge,
     /// The machine's network name, to tell several computers apart.
     Hostname,
 }
 
 impl Field {
-    pub const ALL: [Field; 20] = [
+    pub const ALL: [Field; 24] = [
         Field::Os,
         Field::Kernel,
         Field::Cpu,
@@ -61,6 +69,10 @@ impl Field {
         Field::MemoryUsage,
         Field::Swap,
         Field::Uptime,
+        Field::GpuUsage,
+        Field::GpuMemory,
+        Field::GpuTemp,
+        Field::InstallAge,
         Field::Hostname,
     ];
 
@@ -87,6 +99,10 @@ impl Field {
             Field::MemoryUsage => "memory-usage",
             Field::Swap => "swap",
             Field::Uptime => "uptime",
+            Field::GpuUsage => "gpu-usage",
+            Field::GpuMemory => "gpu-memory",
+            Field::GpuTemp => "gpu-temp",
+            Field::InstallAge => "install-age",
             Field::Hostname => "hostname",
         }
     }
@@ -121,6 +137,8 @@ pub struct Snapshot {
     pub choices: Choices,
     /// Unix time the machine booted, for Discord's elapsed timer.
     pub boot_time: Option<u64>,
+    /// Which GPU the live numbers belong to, when that is known.
+    pub gpu_measured: Option<String>,
     /// Why fastfetch contributed nothing, if it did not.
     pub fastfetch_error: Option<String>,
 }
@@ -214,11 +232,14 @@ pub struct Probe {
     /// fastfetch executable; `None` skips it and uses only the native provider.
     pub fastfetch: Option<String>,
     pub timeout: Duration,
+    /// Whether to read the GPU's load, memory and temperature. Asking can
+    /// wake a laptop's sleeping GPU, so it is only done when they are shown.
+    pub gpu_sensors: bool,
 }
 
 impl Default for Probe {
     fn default() -> Self {
-        Probe { fastfetch: Some("fastfetch".into()), timeout: Duration::from_secs(10) }
+        Probe { fastfetch: Some("fastfetch".into()), timeout: Duration::from_secs(10), gpu_sensors: false }
     }
 }
 
@@ -269,6 +290,11 @@ impl Probe {
                     snapshot.fields.insert(field, value);
                 }
             }
+        }
+        if self.gpu_sensors {
+            // Without a working fastfetch there is no point in running it again.
+            let binary = self.fastfetch.as_deref().filter(|_| snapshot.fastfetch_error.is_none());
+            gpu::read(binary, self.timeout).add_to(&mut snapshot);
         }
         snapshot
     }

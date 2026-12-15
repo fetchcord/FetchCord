@@ -6,13 +6,14 @@
 //! leaves its field unset, so one odd machine never takes the presence down.
 
 use std::fmt;
-use std::io::Read;
+use std::io::{Read, Write};
 use std::process::{Command, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use serde_json::Value;
 
+use crate::gpu::Sensors;
 use crate::{clean_cpu, drives, format_usage, is_virtual, shown, Choice, Choices, Field, Fields};
 
 /// Modules requested from fastfetch.
@@ -42,6 +43,19 @@ impl std::error::Error for RunError {}
 
 /// Run fastfetch and return its raw JSON output.
 pub fn run(binary: &str, timeout: Duration) -> Result<String, RunError> {
+    execute(binary, &["--format", "json", "--structure", &MODULES.join(":")], None, timeout)
+}
+
+/// The same for the GPU's sensors. They are off by default in fastfetch, and
+/// the switch only exists in its config format, which it reads from stdin.
+/// This is a run of its own so that a fastfetch too old for it costs nothing
+/// but these numbers.
+pub fn run_gpu_sensors(binary: &str, timeout: Duration) -> Result<String, RunError> {
+    const CONFIG: &str = r#"{"modules":[{"type":"gpu","temp":true,"driverSpecific":true}]}"#;
+    execute(binary, &["--config", "-", "--format", "json"], Some(CONFIG), timeout)
+}
+
+fn execute(binary: &str, args: &[&str], input: Option<&str>, timeout: Duration) -> Result<String, RunError> {
     let mut command = Command::new(binary);
     // A copy started at sign-in on Windows has no console; without this flag
     // every fastfetch run would flash a console window on screen.
@@ -52,8 +66,8 @@ pub fn run(binary: &str, timeout: Duration) -> Result<String, RunError> {
         command.creation_flags(CREATE_NO_WINDOW);
     }
     let mut child = command
-        .args(["--format", "json", "--structure", &MODULES.join(":")])
-        .stdin(Stdio::null())
+        .args(args)
+        .stdin(if input.is_some() { Stdio::piped() } else { Stdio::null() })
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .spawn()
@@ -61,6 +75,11 @@ pub fn run(binary: &str, timeout: Duration) -> Result<String, RunError> {
             std::io::ErrorKind::NotFound => RunError::NotInstalled,
             _ => RunError::Io(e),
         })?;
+
+    if let (Some(input), Some(mut stdin)) = (input, child.stdin.take()) {
+        // A few dozen bytes, which fit in the pipe. Dropping it ends the input.
+        let _ = stdin.write_all(input.as_bytes());
+    }
 
     // Drain stdout on another thread so a full pipe cannot stall the child
     // while we poll it against the deadline.
@@ -163,6 +182,37 @@ fn kernel(result: &Value) -> Option<String> {
     join_words(&[text(&result["name"]), Some(release)])
 }
 
+fn gpu_name(gpu: &Value) -> Option<String> {
+    let name = text(&gpu["name"])?;
+    Some(match text(&gpu["vendor"]) {
+        // fastfetch gives "Arc B580" + vendor "Intel", but also
+        // "NVIDIA GeForce RTX 4080" + vendor "NVIDIA".
+        Some(vendor) if !name.to_lowercase().starts_with(&vendor.to_lowercase()) => format!("{vendor} {name}"),
+        _ => name.to_owned(),
+    })
+}
+
+/// What the main GPU (the discrete one, if there is one) reports about
+/// itself. Which numbers are there depends on the maker, driver and system.
+pub fn parse_gpu_sensors(json: &str) -> Option<Sensors> {
+    let modules: Vec<Value> = serde_json::from_str(json).ok()?;
+    let gpus = modules.iter().find(|module| module["type"] == "GPU")?["result"].as_array()?;
+    let real = || gpus.iter().filter(|gpu| gpu_name(gpu).is_some_and(|name| !is_virtual(&name)));
+    let gpu = real().find(|gpu| gpu["type"] == "Discrete").or_else(|| real().next())?;
+    let dedicated = &gpu["memory"]["dedicated"];
+    Some(Sensors {
+        name: gpu_name(gpu),
+        // "DRM (card0)": which of the kernel's devices it is.
+        card: text(&gpu["platformApi"])
+            .and_then(|api| api.strip_prefix("DRM (")?.strip_suffix(')'))
+            .filter(|card| card.strip_prefix("card").is_some_and(|n| n.parse::<u32>().is_ok()))
+            .map(str::to_owned),
+        usage: gpu["coreUsage"].as_f64(),
+        memory: dedicated["used"].as_u64().zip(dedicated["total"].as_u64()),
+        temperature: gpu["temperature"].as_f64(),
+    })
+}
+
 /// GPUs joined with " / ", discrete ones first: that is the one people mean
 /// when a laptop also has an integrated GPU.
 fn gpus(result: &Value) -> Vec<Choice> {
@@ -172,16 +222,7 @@ fn gpus(result: &Value) -> Vec<Choice> {
         .unwrap_or_default()
         .iter()
         .filter_map(|gpu| {
-            let name = text(&gpu["name"])?;
-            let full = match text(&gpu["vendor"]) {
-                // fastfetch gives "Arc B580" + vendor "Intel", but also
-                // "NVIDIA GeForce RTX 4080" + vendor "NVIDIA".
-                Some(vendor) if !name.to_lowercase().starts_with(&vendor.to_lowercase()) => {
-                    format!("{vendor} {name}")
-                }
-                _ => name.to_owned(),
-            };
-            Some((gpu["type"] != "Discrete", full))
+            Some((gpu["type"] != "Discrete", gpu_name(gpu)?))
         })
         .collect();
     gpus.sort_by_key(|(integrated, _)| *integrated); // stable: keeps fastfetch's order otherwise

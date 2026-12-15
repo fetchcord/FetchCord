@@ -8,7 +8,7 @@ use std::path::Path;
 
 use sysinfo::{CpuRefreshKind, Disks, MemoryRefreshKind, RefreshKind, System};
 
-use crate::{clean_cpu, drives, format_usage, shown, Choices, Field, Fields};
+use crate::{clean_cpu, drives, format_usage, install, shown, Choices, Field, Fields};
 
 /// Unix time the machine booted.
 pub fn boot_time() -> Option<u64> {
@@ -49,6 +49,7 @@ pub fn found() -> (Fields, Choices) {
         set(Field::CpuUsage, Some(format!("{:.0}%", system.global_cpu_usage())));
     }
     set(Field::Uptime, System::uptime().ok().map(format_uptime));
+    set(Field::InstallAge, install::age());
     set(Field::Hostname, System::host_name().ok().map(|name| short_hostname(&name).to_owned()));
 
     if let Ok(disks) = Disks::new_with_refreshed_list() {

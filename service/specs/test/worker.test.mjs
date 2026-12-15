@@ -151,6 +151,22 @@ test("comparing says plainly when it cannot happen", async () => {
   assert.match((await (await press(NOVA, "cmp:yes:1:2")).json()).data.content, /not one of mine/);
 });
 
+test("a comparison ends with a verdict on what both computers show", () => {
+  const card = rows => ({ title: "Desktop", fields: Object.entries(rows).map(([name, value]) => ({ name, value })) });
+  const verdict = (a, b) => sideBySide("1", card(a), "2", card(b)).fields.find(f => f.name === "Verdict")?.value;
+  const big = { Memory: "8.9 GiB / 62.5 GiB · swap 0.0 GiB / 62.5 GiB", Storage: "1.20 TiB / 2.00 TiB", Uptime: "43d 2h", Installed: "412 days ago" };
+  const small = { Memory: "8.9 GiB / 31.2 GiB", Storage: "100.0 GiB / 931.0 GiB", Uptime: "12m", Installed: "1 day ago" };
+  const swept = ["More memory: <@2>, 62.5 GiB to 31.2 GiB.", "More storage: <@2>, 2.00 TiB to 931.0 GiB.",
+    "Longest without a reboot: <@2>, 43d 2h to 12m. Please reboot.",
+    "Longest without reinstalling: <@2>, 412 days to 1 day. The other one just moved in.", "A clean sweep for <@2>."];
+  assert.equal(verdict(small, big), swept.join("\n"));
+
+  // Nearly the same is a tie; a row only one of them shows is not judged.
+  assert.equal(verdict({ Memory: "1.0 GiB / 31.2 GiB", Uptime: "4h 12m" }, { Memory: "2.0 GiB / 31.1 GiB" }), "More memory: a tie");
+  assert.equal(verdict({ Memory: "plenty" }, { Memory: "/ 99999999 GiB" }), undefined);
+  assert.equal(verdict({ Uptime: "@everyone 3d" }, { Uptime: "1h 1m" }), undefined);
+});
+
 test("a comparison card survives odd input from a computer", () => {
   const embed = sideBySide("1", { title: 7, fields: "no" }, "2", { fields: [{ name: "x".repeat(99), value: "y".repeat(2000) }, { name: "", value: "z" }, null] });
   assert.equal(embed.title, "Computer and Computer");
