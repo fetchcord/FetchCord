@@ -1,0 +1,2 @@
+name = "Tilix"
+match = ['\btilix\b']
