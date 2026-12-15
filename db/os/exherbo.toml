@@ -1,0 +1,3 @@
+name = "Exherbo"
+match = ['\bexherbo\b']
+icon = "linux.png"

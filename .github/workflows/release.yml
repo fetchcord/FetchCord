@@ -45,6 +45,14 @@ jobs:
             cp "$out/fetchcord" "$name/"
             tar -czf "$name.tar.gz" "$name"
           fi
+      - name: Windows installer
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $name = "fetchcord-$env:GITHUB_REF_NAME-${{ matrix.target }}"
+          $version = (& "$name/fetchcord.exe" --version).Split(" ")[1]
+          & "${env:ProgramFiles(x86)}/Inno Setup 6/ISCC.exe" /Qp "/DVersion=$version" "/DSource=$PWD/$name" "/O$PWD" "/Ffetchcord-$env:GITHUB_REF_NAME-x86_64-setup" packaging/windows-setup.iss
+          if ($LASTEXITCODE) { exit 1 }
       - name: macOS application and disk image
         if: runner.os == 'macOS'
         run: |
@@ -82,6 +90,7 @@ jobs:
           path: |
             fetchcord-*.tar.gz
             fetchcord-*.zip
+            fetchcord-*-setup.exe
             fetchcord-*.dmg
             fetchcord-*.AppImage
           if-no-files-found: error

@@ -1,0 +1,3 @@
+name = "NebiOS"
+match = ['\bnebios\b']
+icon = "linux.png"

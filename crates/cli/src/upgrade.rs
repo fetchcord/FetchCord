@@ -62,6 +62,9 @@ fn classify(image: Option<&Path>, exe: &Path) -> Result<Installed, String> {
     if has("WinGet") {
         return Err("this copy was installed with winget; use `winget upgrade`".to_owned());
     }
+    if has("Program Files") || has("Program Files (x86)") {
+        return Err("only an administrator may change Program Files; run the new installer to update".to_owned());
+    }
     if ["/usr/bin", "/usr/sbin", "/bin", "/nix", "/snap", "/app"].iter().any(|place| exe.starts_with(place)) {
         return Err("this copy belongs to your package manager".to_owned());
     }
@@ -284,7 +287,19 @@ pub fn tidy() {
         for program in ["fetchcord.exe", "fetchcord-app.exe"] {
             discard(&aside(&installed.path.with_file_name(program)));
         }
+        // After an update the list of installed programs still names the
+        // version the installer brought.
+        if installed.path.with_file_name("unins000.exe").exists() {
+            let _ = must(quiet(Path::new("reg")).args(listed_version(env!("CARGO_PKG_VERSION"))));
+        }
     }
+}
+
+/// Arguments for `reg` that correct the version in Windows' list of
+/// installed programs. The name of the key is the installer's `AppId`.
+fn listed_version(version: &str) -> [&str; 9] {
+    const ENTRY: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\FetchCord_is1";
+    ["add", ENTRY, "/v", "DisplayVersion", "/t", "REG_SZ", "/d", version, "/f"]
 }
 
 /// The arguments to carry on with: the same ones, without opening the page.
@@ -349,7 +364,7 @@ mod tests {
             Ok(Installed { kind: Kind::Bundle, path: "/Applications/fetchcord.app".into() }));
         assert_eq!(kind("/home/a/fetchcord/fetchcord"), Ok(Kind::Archive));
         for theirs in ["/usr/bin/fetchcord", "/home/a/.cargo/bin/fetchcord", "/home/a/src/target/debug/fetchcord", "/nix/store/x/bin/fetchcord",
-            "/c/Users/a/AppData/Local/Microsoft/WinGet/Packages/x/fetchcord.exe",
+            "/c/Users/a/AppData/Local/Microsoft/WinGet/Packages/x/fetchcord.exe", "/c/Program Files/FetchCord/fetchcord-app.exe",
             "/private/var/folders/x/AppTranslocation/y/d/fetchcord.app/Contents/MacOS/fetchcord"] {
             assert!(kind(theirs).is_err(), "{theirs}");
         }

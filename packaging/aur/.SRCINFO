@@ -12,6 +12,6 @@ pkgbase = fetchcord
 	optdepends = discord: the client fetchcord talks to
 	options = !lto
 	source = fetchcord-4.0.0.tar.gz::https://github.com/fetchcord/FetchCord/archive/refs/tags/v4.0.0.tar.gz
-	sha256sums = 0000000000000000000000000000000000000000000000000000000000000000
+	sha256sums = 7b88439855735080e06bebf6c585b0e44c4be3570642a7b95fb6e3e946fca2db
 
 pkgname = fetchcord

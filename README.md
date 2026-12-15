@@ -61,7 +61,8 @@ for desktops without a tray.
 | System  | Download                 | Notes |
 | ------- | ------------------------ | ----- |
 | macOS   | `fetchcord-…-darwin.dmg`   | Drag fetchcord to Applications. It is not signed with an Apple developer certificate, so macOS blocks it the first time: open **System Settings > Privacy & Security** and choose **Open Anyway** (before macOS 15, right-click it and choose **Open**). It has no Dock icon. |
-| Windows | `fetchcord-…-msvc.zip`     | Double-click either program: no console window stays open. In a terminal, `fetchcord.exe` is the command-line tool. |
+| Windows | `fetchcord-…-setup.exe`  | Adds a Start menu entry and an uninstaller. Asks whether to install just for you, which needs no administrator, or for all users in `Program Files`, where FetchCord tells you about new versions but cannot install them itself. It is not signed yet, so Windows may warn: choose **More info > Run anyway**. |
+| Windows, without installing | `fetchcord-…-msvc.zip` | Unzip it and open `fetchcord-app.exe`. In a terminal, `fetchcord.exe` is the command-line tool. |
 | Linux   | `fetchcord-…-x86_64.AppImage` | Make it executable and open it. |
 
 From a terminal the same thing is `fetchcord app` (add `--background` to skip
@@ -222,6 +223,20 @@ who can publish releases in this repository, since they could publish a
 matching checksum too. Set `install_updates = false` if you would rather
 decide about each version yourself.
 
+## Uninstalling
+
+- **Windows, installed:** remove FetchCord under Settings > Apps. It turns off start at login and asks whether to delete your settings too.
+- **Everything else:** run `fetchcord autostart disable` or turn off **Start at login**, quit FetchCord, and delete the program. Your settings are in the `fetchcord` folder under `~/.config` (Linux), `~/Library/Application Support` (macOS) or `%APPDATA%` (Windows).
+
+## Code signing policy
+
+The downloads are not signed yet. For Windows, the project is applying to the [SignPath Foundation](https://signpath.org). Once it is accepted, this applies: free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org).
+
+- **What is signed:** the Windows programs and their installer, and only files that GitHub Actions built from this repository for a version tag.
+- **Committers and reviewers:** [BlivionIaG](https://github.com/BlivionIaG), [luni-moon](https://github.com/luni-moon), [MrPotatoBobx](https://github.com/MrPotatoBobx) and [nyannoying1337](https://github.com/nyannoying1337). Every change to `master` goes through a pull request. One of them approves it, except that the two approvers below may merge their own.
+- **Approvers:** [BlivionIaG](https://github.com/BlivionIaG) and [nyannoying1337](https://github.com/nyannoying1337). Only they can create version tags, and one of them approves each signature by hand.
+- **Privacy:** [PRIVACY.md](PRIVACY.md) lists everything FetchCord sends, to whom, and how to turn it off.
+
 ## Releasing
 
 Pushing a tag such as `v4.0.0` builds binaries for Linux, macOS (Apple silicon and Intel) and Windows and attaches them, with checksums, to a GitHub release. Every push and pull request runs the tests on all three systems.
@@ -235,7 +250,7 @@ Pushing a tag such as `v4.0.0` builds binaries for Linux, macOS (Apple silicon a
 | `crates/db` | Database format, validator, matcher and the `dbc` tool |
 | `crates/rpc` | Discord local IPC client |
 | `service/specs` | The relay behind `/specs`, a Cloudflare Worker |
-| `packaging/` | Icons and the files that make the DMG and AppImage |
+| `packaging/` | Icons and the files that make the DMG, the AppImage and the Windows installer |
 | `db/` | The database: one TOML file per entry, and the icons |
 | `tools/` | Scripts that draw the generic icons and fetch brand logos |
 | `.github/workflows/` | CI, release builds, and publishing the database |

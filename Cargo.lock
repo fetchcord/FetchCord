@@ -590,6 +590,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "fetchcord"
+version = "4.0.0"
+dependencies = [
+ "db",
+ "probe",
+ "ring",
+ "rpc",
+ "serde",
+ "serde_json",
+ "sysinfo",
+ "tao",
+ "tiny_http",
+ "toml 0.8.23",
+ "tray-icon",
+ "tungstenite",
+ "ureq",
+ "winresource",
+]
+
+[[package]]
 name = "field-offset"
 version = "0.3.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1766,25 +1786,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cab834c73d247e67f4fae452806d17d3c7501756d98c8808d7c9c7aa7d18f973"
 
 [[package]]
-name = "fetchcord"
-version = "4.0.0"
-dependencies = [
- "db",
- "probe",
- "ring",
- "rpc",
- "serde",
- "serde_json",
- "sysinfo",
- "tao",
- "tiny_http",
- "toml 0.8.23",
- "tray-icon",
- "tungstenite",
- "ureq",
-]
-
-[[package]]
 name = "ring"
 version = "0.17.14"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2469,6 +2470,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "03c2856837ef78f57382f06b2b8563a2f512f7185d732608fd9176cb3b8edf0e"
 
 [[package]]
+name = "version_check"
+version = "0.9.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
+
+[[package]]
 name = "walkdir"
 version = "2.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2875,6 +2882,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8c3b93199df0ab874cdf0c6a94f0a0dc3423fe41f1cafb62b8bd7b1deb277aef"
 dependencies = [
  "memchr",
+]
+
+[[package]]
+name = "winresource"
+version = "0.1.34"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a2bc6d36480b829272a5bdabf08e6dca8004761c1da7e35efef800540c66221b"
+dependencies = [
+ "version_check",
 ]
 
 [[package]]
