@@ -1,14 +1,14 @@
 // The /specs service. It stores nothing about anyone.
 //
 // When someone runs /specs, Discord calls this service; it passes the
-// request to that person's own running rigcord over a connection rigcord
-// keeps open, and rigcord posts the card to Discord itself. Hardware
+// request to that person's own running FetchCord over a connection FetchCord
+// keeps open, and FetchCord posts the card to Discord itself. Hardware
 // details never pass through here, and no account is recorded.
 //
 //   Discord   POST /interactions   signed with the application's key
 //   browser   GET  /callback       the end of Discord's sign-in
-//   rigcord   POST /v1/link        an approval given inside the Discord app
-//   rigcord   GET  /v1/live        the open connection (a WebSocket)
+//   FetchCord POST /v1/link        an approval given inside the Discord app
+//   FetchCord GET  /v1/live        the open connection (a WebSocket)
 //
 // The one exception to "never pass through here" is /specs-compare: once
 // the person asked has agreed, both computers' cards are held in memory
@@ -70,10 +70,10 @@ function unhex(text) {
 const clean = (value, max, lines = false) => typeof value === "string"
   ? value.replace(lines ? /[\u0000-\u0009\u000b-\u001f\u007f]/g : /[\u0000-\u001f\u007f]/g, " ").trim().slice(0, max) : "";
 
-/* ---------- proof of who a rigcord install belongs to ---------- */
+/* ---------- proof of who a FetchCord install belongs to ---------- */
 
-// Instead of remembering who linked, the service hands rigcord a pass:
-// the account ID with the service's signature on it. rigcord shows the pass
+// Instead of remembering who linked, the service hands FetchCord a pass:
+// the account ID with the service's signature on it. FetchCord shows the pass
 // when it connects, and the signature is all that is checked. Nothing about
 // the account is written down here. Resetting the client secret voids every
 // pass.
@@ -95,7 +95,7 @@ export async function holder(env, text) {
 
 /* ---------- linking ---------- */
 
-// rigcord opens Discord's sign-in itself, with `state` naming the port of
+// FetchCord opens Discord's sign-in itself, with `state` naming the port of
 // its own settings page on that computer and a one-time word only it knows.
 // The pass goes straight back to that page; no third place ever holds it.
 async function callback(url, env) {
@@ -103,14 +103,14 @@ async function callback(url, env) {
   const state = /^(\d{2,5})\.([0-9a-f]{32})$/.exec(url.searchParams.get("state") ?? "");
   const port = state ? Number(state[1]) : 0;
   if (!code || !state || port < 1024 || port > 65535) {
-    return page("Not linked", "Discord did not confirm the sign-in. Start again from rigcord's settings page.", 400);
+    return page("Not linked", "Discord did not confirm the sign-in. Start again from FetchCord's settings page.", 400);
   }
   if (!env.DISCORD_CLIENT_SECRET) {
     return page("Not linked", "The service has no Discord client secret yet, so it cannot check sign-ins. " +
       "Whoever runs it needs to set DISCORD_CLIENT_SECRET.", 503);
   }
   const id = await account(env, code, `${url.origin}/callback`);
-  if (!id) return page("Not linked", "Discord refused the sign-in. Start again from rigcord's settings page.", 400);
+  if (!id) return page("Not linked", "Discord refused the sign-in. Start again from FetchCord's settings page.", 400);
   // Discord's access token and the answer are dropped here; only the pass leaves.
   const back = new URL(`http://127.0.0.1:${port}/api/share/done`);
   back.search = new URLSearchParams({ word: state[2], pass: await pass(env, id) });
@@ -137,7 +137,7 @@ async function account(env, code, redirect) {
 }
 
 // The other way to link: the user approved in a popup inside their Discord
-// app, which gave rigcord a one-time code. No browser is involved.
+// app, which gave FetchCord a one-time code. No browser is involved.
 async function link(request, env) {
   if (!env.DISCORD_CLIENT_SECRET) return json({ error: "the service has no Discord client secret yet" }, 503);
   let code;
@@ -147,7 +147,7 @@ async function link(request, env) {
   return id ? json({ pass: await pass(env, id) }) : json({ error: "Discord did not accept the approval" }, 400);
 }
 
-/* ---------- rigcord's open connection ---------- */
+/* ---------- FetchCord's open connection ---------- */
 
 const computersOf = (env, id) => env.LIVE.get(env.LIVE.idFromName(id));
 
@@ -199,8 +199,8 @@ async function interactions(request, env, ctx) {
   const asked = await (await computers.fetch("https://live/ask", { method: "POST",
     body: JSON.stringify({ computer: wanted, application: interaction.application_id, token: interaction.token }) })).json();
   if (asked.offline) {
-    return say("rigcord is not running on any computer linked to your account. Start it, or link it first: " +
-      "open rigcord's settings page and choose **Link Discord**.");
+    return say("FetchCord is not running on any computer linked to your account. Start it, or link it first: " +
+      "open FetchCord's settings page and choose **Link Discord**.");
   }
   if (asked.unknown) return say(`No running computer called "${wanted}". Running now: ${asked.names.join(", ")}.`);
   // "Thinking…" until that computer posts the card, which it does itself.
@@ -213,21 +213,21 @@ async function interactions(request, env, ctx) {
 // "Privacy Policy URL" and for anyone who wants to know before linking.
 const PRIVACY = [
   ["What this service stores", "Nothing about any person or computer. Its database has one row, recording which commands are registered with Discord. There is no list of linked accounts and no log of commands."],
-  ["Linking", "You sign in to Discord once. The service learns your Discord account ID, discards Discord's access token, and hands your rigcord a signed pass that is kept only on your computer."],
-  ["While rigcord runs", "rigcord keeps one connection open to this service. The service holds it in memory with the name you gave the computer. When rigcord stops, that is gone."],
-  ["When you type /specs", "Discord tells this service which account ran the command. The service passes a one-time reply address to your rigcord, which reads the hardware and posts the card to Discord itself. Hardware details do not pass through this service."],
-  ["When someone uses /specs-compare", "The person asked gets buttons only they can use. Nothing is read from either computer until they press Compare. Then both rigcords send their card to this service, which holds the two in memory for the moment it takes to build one message, and keeps nothing. This is the only time hardware details pass through this service, and each person can switch it off in rigcord."],
+  ["Linking", "You sign in to Discord once. The service learns your Discord account ID, discards Discord's access token, and hands your FetchCord a signed pass that is kept only on your computer."],
+  ["While FetchCord runs", "FetchCord keeps one connection open to this service. The service holds it in memory with the name you gave the computer. When FetchCord stops, that is gone."],
+  ["When you type /specs", "Discord tells this service which account ran the command. The service passes a one-time reply address to your FetchCord, which reads the hardware and posts the card to Discord itself. Hardware details do not pass through this service."],
+  ["When someone uses /specs-compare", "The person asked gets buttons only they can use. Nothing is read from either computer until they press Compare. Then both FetchCord installs send their card to this service, which holds the two in memory for the moment it takes to build one message, and keeps nothing. This is the only time hardware details pass through this service, and each person can switch it off in FetchCord."],
   ["Others involved", "The posted card is a Discord message, covered by Discord's privacy policy. The service runs on Cloudflare Workers, which like any host sees the IP addresses of connections."],
-  ["Unlinking", "Unlink in rigcord's settings deletes the pass from your computer. There is nothing to delete here. Remove rigcord under Authorized Apps in Discord to take the commands off your account."],
-  ["Source and contact", "Everything is open source: https://github.com/nyannoying1337/rigcord. Questions go to its issue tracker."],
+  ["Unlinking", "Unlink in FetchCord's settings deletes the pass from your computer. There is nothing to delete here. Remove FetchCord under Authorized Apps in Discord to take the commands off your account."],
+  ["Source and contact", "Everything is open source: https://github.com/fetchcord/FetchCord. Questions go to its issue tracker."],
 ];
 function privacy() {
   const body = PRIVACY.map(([title, text]) =>
     `<h2 style="font-size:1rem;margin:1.5rem 0 .25rem">${escapeHtml(title)}</h2><p style="color:#a0a2ad;margin:0">${escapeHtml(text)}</p>`).join("");
   return new Response(
     `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width">` +
-    `<title>rigcord /specs: privacy</title><body style="font:16px/1.5 system-ui;background:#15161a;color:#e6e6ea;margin:0">` +
-    `<main style="max-width:38rem;margin:0 auto;padding:3rem 1.5rem"><h1 style="font-size:1.4rem;margin:0">Privacy of rigcord's /specs</h1>${body}</main>`,
+    `<title>FetchCord /specs: privacy</title><body style="font:16px/1.5 system-ui;background:#15161a;color:#e6e6ea;margin:0">` +
+    `<main style="max-width:38rem;margin:0 auto;padding:3rem 1.5rem"><h1 style="font-size:1.4rem;margin:0">Privacy of FetchCord's /specs</h1>${body}</main>`,
     { headers: { "content-type": "text/html; charset=utf-8" } });
 }
 
@@ -244,10 +244,10 @@ async function compare(interaction, asker, env, say) {
   if (other === asker) return say("Pick someone other than yourself.");
   if (interaction.data.resolved?.users?.[other]?.bot) return say("Apps do not have a computer to compare.");
   if (!await running(env, asker)) {
-    return say("rigcord is not running on any computer linked to your account. Start it, or link it first: " +
-      "open rigcord's settings page and choose **Link Discord**.");
+    return say("FetchCord is not running on any computer linked to your account. Start it, or link it first: " +
+      "open FetchCord's settings page and choose **Link Discord**.");
   }
-  if (!await running(env, other)) return say(`<@${other}> does not have rigcord running and linked right now.`);
+  if (!await running(env, other)) return say(`<@${other}> does not have FetchCord running and linked right now.`);
   return json({ type: 4, data: {
     content: `<@${asker}> would like to compare computers with <@${other}>. Only <@${other}> can answer.`,
     allowed_mentions: { users: [other] },
@@ -259,7 +259,7 @@ async function compare(interaction, asker, env, say) {
 }
 
 // Step two: a button was pressed. Only the person who was asked counts, and
-// only their yes makes either rigcord hand over its card.
+// only their yes makes either FetchCord hand over its card.
 async function answered(interaction, clicker, env, ctx, say) {
   const match = /^cmp:(yes|no):(\d{15,22}):(\d{15,22})$/.exec(interaction.data?.custom_id ?? "");
   if (!match) return say("That button is not one of mine.");
@@ -278,8 +278,8 @@ async function post(interaction, asker, other, env) {
   const [mine, theirs] = await Promise.all([ask(asker), ask(other)]);
   console.log(`comparison: ${[mine, theirs].filter(got => got.card).length} of 2 cards arrived`);
   const missing = [[asker, mine], [other, theirs]].filter(([, got]) => !got.card).map(([id, got]) => got.offline
-    ? `<@${id}> no longer has rigcord running.`
-    : `The rigcord of <@${id}> did not answer. Comparing needs rigcord 0.4.0 or newer with **Allow comparisons** on.`);
+    ? `<@${id}> no longer has FetchCord running.`
+    : `The FetchCord of <@${id}> did not answer. Comparing needs FetchCord 0.4.0 or newer with **Allow comparisons** on.`);
   const body = missing.length
     ? { content: missing.join("\n"), components: [], allowed_mentions: { parse: [] } }
     // Discord only takes the newer layout if the older parts are emptied.
@@ -291,7 +291,7 @@ async function post(interaction, asker, other, env) {
   if (!sent.ok) console.error("Discord did not take the comparison:", sent.status);
 }
 
-// The public icon list, the same one every rigcord downloads. The whole list
+// The public icon list, the same one every FetchCord downloads. The whole list
 // is fetched, so nothing about either computer is in the request. Without
 // it the comparison simply has no logos.
 async function icons() {
@@ -405,18 +405,18 @@ function verdict(first, left, second, right) {
 // secret needed for that is already here, so nobody types it a second time.
 // The only thing kept is a mark saying which commands were registered.
 async function home(env) {
-  const about = "This is the service behind the /specs command of rigcord. It stores nothing about anyone.";
-  if (!env.DISCORD_CLIENT_SECRET) return page("rigcord /specs", `${about} It is not set up yet: no client secret.`);
+  const about = "This is the service behind the /specs command of FetchCord. It stores nothing about anyone.";
+  if (!env.DISCORD_CLIENT_SECRET) return page("FetchCord /specs", `${about} It is not set up yet: no client secret.`);
   const wanted = hex(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify(COMMANDS))));
   const have = await env.DB.prepare("SELECT value FROM meta WHERE name = 'commands'").first();
-  if (have?.value === wanted) return page("rigcord /specs", `${about} Its commands are registered.`);
+  if (have?.value === wanted) return page("FetchCord /specs", `${about} Its commands are registered.`);
   try {
     const names = await register(env.DISCORD_CLIENT_ID, env.DISCORD_CLIENT_SECRET);
     await env.DB.prepare("INSERT INTO meta (name, value) VALUES ('commands', ?) ON CONFLICT (name) DO UPDATE SET value = excluded.value")
       .bind(wanted).run();
-    return page("rigcord /specs", `${about} Registered just now: ${names.join(", ")}.`);
+    return page("FetchCord /specs", `${about} Registered just now: ${names.join(", ")}.`);
   } catch (error) {
     console.error(error);
-    return page("rigcord /specs", `${about} Discord did not accept its client secret, so the commands are not registered.`, 502);
+    return page("FetchCord /specs", `${about} Discord did not accept its client secret, so the commands are not registered.`, 502);
   }
 }

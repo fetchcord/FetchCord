@@ -1,2 +1,2 @@
 #!/bin/sh
-exec "$APPDIR/usr/bin/rigcord" "$@"
+exec "$APPDIR/usr/bin/fetchcord" "$@"

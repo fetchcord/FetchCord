@@ -3,3 +3,13 @@ dist/
 .dev.vars
 .wrangler/
 node_modules/
+.sisyphus/
+.DS_Store
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+*.egg-info/

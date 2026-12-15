@@ -1,4 +1,4 @@
-// One of these exists per Discord account while that account has rigcord
+// One of these exists per Discord account while that account has FetchCord
 // running somewhere. It holds the open connections to those computers, in
 // memory only, and passes a /specs request on to one of them. It keeps no
 // storage: when the last computer disconnects, nothing is left.
@@ -8,7 +8,7 @@ const json = (body, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 
 /** Which connected computer answers: the named one, else the one marked as
- * the default in rigcord, else whichever connected last. */
+ * the default in FetchCord, else whichever connected last. */
 export function pick(computers, wanted) {
   const newest = list => list.reduce((best, c) => (!best || c.since > best.since ? c : best), null);
   if (wanted) return computers.find(c => c.name.toLowerCase() === wanted.toLowerCase()) ?? null;

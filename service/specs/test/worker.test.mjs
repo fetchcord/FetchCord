@@ -14,7 +14,7 @@ const NICK = { id: "424242424242424242", username: "nick" };
 function relays() {
   const accounts = new Map(), pending = new Map();
   return {
-    // `card` makes the computer answer a comparison request, as rigcord does.
+    // `card` makes the computer answer a comparison request, as FetchCord does.
     connect(id, name, main = false, card = null) {
       const computer = { name, main, since: accounts.get(id)?.length ?? 0, sent: [], send(text) {
         const message = JSON.parse(text); this.sent.push(message);
@@ -67,7 +67,7 @@ test("/specs is passed to the default computer, which gets the reply token", asy
   assert.match((await (await command(NICK, "specs", { computer: "nas" })).json()).data.content, /Running now: Laptop, Desktop, Server/);
 });
 
-test("with no rigcord running, /specs says so and nothing is stored", async () => {
+test("with no FetchCord running, /specs says so and nothing is stored", async () => {
   const { env, command } = await setup();
   const reply = await (await command(NICK, "specs")).json();
   assert.equal(reply.data.flags, 64);
@@ -142,15 +142,15 @@ test("comparing says plainly when it cannot happen", async () => {
   assert.match(await content(NICK, "specs-compare", { with: NICK.id }), /other than yourself/);
   assert.match(await content(NICK, "specs-compare", { with: NOVA.id }), /not running on any computer linked to your account/);
   env.LIVE.connect(NICK.id, "Desktop", true, CARD);
-  assert.match(await content(NICK, "specs-compare", { with: NOVA.id }), /<@515151515151515151> does not have rigcord running/);
+  assert.match(await content(NICK, "specs-compare", { with: NOVA.id }), /<@515151515151515151> does not have FetchCord running/);
 
-  // An older rigcord that does not answer the request is named, not hidden.
+  // An older FetchCord that does not answer the request is named, not hidden.
   env.LIVE.connect(NOVA.id, "Laptop");
   let patched;
   globalThis.fetch = async (url, init) => { patched = JSON.parse(init.body); return Response.json({}); };
   await press(NOVA, `cmp:yes:${NICK.id}:${NOVA.id}`);
   await Promise.all(background);
-  assert.match(patched.content, /rigcord of <@515151515151515151> did not answer/);
+  assert.match(patched.content, /FetchCord of <@515151515151515151> did not answer/);
   assert.equal(patched.embeds, undefined);
   assert.match((await (await press(NOVA, "cmp:yes:1:2")).json()).data.content, /not one of mine/);
 });
@@ -225,7 +225,7 @@ test("requests that Discord did not sign are refused", async () => {
   assert.match((await (await command(NICK, "something-else")).json()).data.content, /Unknown command/);
 });
 
-test("signing in sends a pass back to rigcord on that computer, and only there", async () => {
+test("signing in sends a pass back to FetchCord on that computer, and only there", async () => {
   const { env, get } = await setup();
   globalThis.fetch = async (url, init) => {
     if (String(url).endsWith("/oauth2/token")) {

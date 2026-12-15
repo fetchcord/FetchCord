@@ -2,7 +2,8 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [master, testing]
+
   pull_request:
 
 permissions:
@@ -32,10 +33,11 @@ jobs:
       - name: Smoke test
         shell: bash
         run: |
-          cargo run --locked -p rigcord -- report
-          cargo run --locked -p rigcord -- --dry-run | tee plan.txt
+          cargo run --locked -p fetchcord -- report
+          cargo run --locked -p fetchcord -- --dry-run | tee plan.txt
           grep -q '^card 1:' plan.txt
-          cargo run --locked -p rigcord -- autostart status
+          cargo run --locked -p fetchcord -- autostart status
+
       - name: Background app
         shell: bash
         run: |
@@ -43,19 +45,20 @@ jobs:
           # second start defers to it, then quit it through the page's token.
           # Several rounds, because a crash while quitting shows up only
           # some of the time.
-          cargo build --locked -p rigcord
+          cargo build --locked -p fetchcord
           for round in 1 2 3 4 5 6; do
             rm -rf apptest && mkdir apptest
-            target/debug/rigcord app --background --config apptest/config.toml &
+            target/debug/fetchcord app --background --config apptest/config.toml &
             for i in $(seq 1 50); do [ -f apptest/running-port ] && break; sleep 0.2; done
             port=$(cat apptest/running-port)
-            [ "$(curl -fsS "http://127.0.0.1:$port/api/hello")" = "rigcord" ]
-            target/debug/rigcord app --no-open --config apptest/config.toml | grep -q 'already running'
+            [ "$(curl -fsS "http://127.0.0.1:$port/api/hello")" = "fetchcord" ]
+            target/debug/fetchcord app --no-open --config apptest/config.toml | grep -q 'already running'
             token=$(curl -fsS "http://127.0.0.1:$port/" | grep -o 'TOKEN = "[0-9a-f]*"' | grep -o '[0-9a-f]\{32\}')
-            curl -fsS -H "X-Rigcord-Token: $token" "http://127.0.0.1:$port/api/state" | grep -q '"app":true'
+            curl -fsS -H "X-Fetchcord-Token: $token" "http://127.0.0.1:$port/api/state" | grep -q '"app":true'
             # Vary when the quit arrives relative to the start-up work.
             sleep "0.$round"
-            curl -fsS -X POST -H "X-Rigcord-Token: $token" "http://127.0.0.1:$port/api/quit"
+            curl -fsS -X POST -H "X-Fetchcord-Token: $token" "http://127.0.0.1:$port/api/quit"
+
             wait
             [ ! -f apptest/running-port ]
           done
@@ -67,22 +70,23 @@ jobs:
           # latest release, outside the build directory.
           cp crates/cli/Cargo.toml Cargo.lock "$RUNNER_TEMP/"
           sed -i.bak 's/^version = .*/version = "0.0.1"/' crates/cli/Cargo.toml
-          cargo build -p rigcord
+          cargo build -p fetchcord
           home="$RUNNER_TEMP/installed"
-          program="$home/rigcord"
-          if [ "$RUNNER_OS" = "macOS" ]; then program="$home/rigcord.app/Contents/MacOS/rigcord"; fi
+          program="$home/fetchcord"
+          if [ "$RUNNER_OS" = "macOS" ]; then program="$home/fetchcord.app/Contents/MacOS/fetchcord"; fi
           mkdir -p "$(dirname "$program")"
           if [ "$RUNNER_OS" = "Windows" ]; then
-            cp target/debug/rigcord.exe target/debug/rigcord-app.exe "$home/"
+            cp target/debug/fetchcord.exe target/debug/fetchcord-app.exe "$home/"
           else
-            cp target/debug/rigcord "$program"
+            cp target/debug/fetchcord "$program"
           fi
-          [ "$("$program" --version | tr -d '\r')" = "rigcord 0.0.1" ]
+          [ "$("$program" --version | tr -d '\r')" = "fetchcord 0.0.1" ]
           "$program" update
           "$program" --version
-          [ "$("$program" --version | tr -d '\r')" != "rigcord 0.0.1" ]
+          [ "$("$program" --version | tr -d '\r')" != "fetchcord 0.0.1" ]
           # The whole application was replaced, with its signature intact.
-          if [ "$RUNNER_OS" = "macOS" ]; then codesign --verify "$home/rigcord.app"; fi
+          if [ "$RUNNER_OS" = "macOS" ]; then codesign --verify "$home/fetchcord.app"; fi
+
           ls -la "$home"
 
   lint:

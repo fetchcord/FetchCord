@@ -1,43 +1,47 @@
-# rigcord
+# FetchCord
 
 Show your system information as Discord Rich Presence: distro, CPU, GPU, memory, mainboard, terminal and more, rotating as a set of cards with matching logos.
 
 ![The settings page: the cards in rotation on the left, a live preview of the Discord profile on the right](docs/settings.png)
 
-A from-scratch rewrite in Rust of the idea behind the original [FetchCord](https://github.com/fetchcord/FetchCord). It is a single binary for Linux, Windows and macOS, and adding a new distro or piece of hardware is one small file and one image.
+FetchCord 4 is a full Rust rewrite of the original FetchCord: a single binary for Linux, Windows and macOS, replacing the Python 3 implementation. No Python is required, fastfetch is optional (a built-in fallback covers the basics), and Discord's desktop client is required. Adding a new distro or piece of hardware is one small file and one image.
 
 - **Rich Presence** that rotates through cards you arrange in a settings page, with a live preview.
 - **`/specs` in Discord** posts the whole computer on request: every drive, GPU and display.
 - **Runs in the background** with a tray icon, and can start at login.
 - **Private by design**: no accounts, no telemetry, nothing stored on a server. See [PRIVACY.md](PRIVACY.md).
 
+Join the community on [Discord](https://discord.gg/P4h9kdV).
+
 Linux is where it is developed and used daily. On macOS the background app, linking and `/specs` have been tried by hand on an Apple silicon MacBook. Windows builds pass the automated tests on every change, but the newest features have had little use there yet.
+
+FetchCord 4 keeps the hosted Discord application id, published icon database address and `/specs` relay that rigcord used, so existing installs keep working without re-linking or reconfiguring. Releasing, updating and the database formats are otherwise unchanged.
 
 ## Installing
 
-Download the app for your system from the [releases page](https://github.com/nyannoying1337/rigcord/releases/latest); the table under [Running it as a background app](#running-it-as-a-background-app) says which file.
+Download the app for your system from the [releases page](https://github.com/fetchcord/FetchCord/releases/latest); the table under [Running it as a background app](#running-it-as-a-background-app) says which file.
 
 Or, with a [Rust toolchain](https://rustup.rs) installed, on Linux, macOS or Windows:
 
 ```bash
-cargo install --git https://github.com/nyannoying1337/rigcord rigcord
+cargo install --git https://github.com/fetchcord/FetchCord fetchcord
 ```
 
-Then `rigcord` runs it, and `rigcord ui` opens the settings page.
+Then `fetchcord` runs it, and `fetchcord ui` opens the settings page.
 
 ## Running
 
 Discord's desktop client must be open.
 
 ```bash
-cargo run -p rigcord               # run until Ctrl+C
-cargo run -p rigcord -- ui         # settings page in your browser
-cargo run -p rigcord -- report     # what was detected, and which logos matched
-cargo run -p rigcord -- --dry-run  # print what would be sent, then exit
-cargo run -p rigcord -- doctor     # check everything it depends on
+cargo run -p fetchcord               # run until Ctrl+C
+cargo run -p fetchcord -- ui         # settings page in your browser
+cargo run -p fetchcord -- report     # what was detected, and which logos matched
+cargo run -p fetchcord -- --dry-run  # print what would be sent, then exit
+cargo run -p fetchcord -- doctor     # check everything it depends on
 ```
 
-If something does not work, start with `rigcord doctor`. It checks the
+If something does not work, start with `fetchcord doctor`. It checks the
 settings file, fastfetch, Discord, the icon address and the `/specs` link,
 and says what to do about each problem. Its output names no account, hostname
 or home folder, so it can go straight into a bug report.
@@ -46,28 +50,28 @@ or home folder, so it can go straight into a bug report.
 
 ## Running it as a background app
 
-The downloads on the releases page start rigcord as a background app: no
+The downloads on the releases page start fetchcord as a background app: no
 terminal, no window. Opening it runs the presence and shows the settings page
 in your browser; opening it again brings that page back. It sits in the
 system tray (the menu bar on macOS): click the icon for the settings page,
-right-click it for **Open settings** and **Quit rigcord**. The page itself has
+right-click it for **Open settings** and **Quit fetchcord**. The page itself has
 a **Start at login** switch and a Quit button (under *Discord connection*),
 for desktops without a tray.
 
 | System  | Download                 | Notes |
 | ------- | ------------------------ | ----- |
-| macOS   | `rigcord-…-darwin.dmg`   | Drag rigcord to Applications. It is not signed with an Apple developer certificate, so macOS blocks it the first time: open **System Settings > Privacy & Security** and choose **Open Anyway** (before macOS 15, right-click it and choose **Open**). It has no Dock icon. |
-| Windows | `rigcord-…-msvc.zip`     | Double-click either program: no console window stays open. In a terminal, `rigcord.exe` is the command-line tool. |
-| Linux   | `rigcord-…-x86_64.AppImage` | Make it executable and open it. |
+| macOS   | `fetchcord-…-darwin.dmg`   | Drag fetchcord to Applications. It is not signed with an Apple developer certificate, so macOS blocks it the first time: open **System Settings > Privacy & Security** and choose **Open Anyway** (before macOS 15, right-click it and choose **Open**). It has no Dock icon. |
+| Windows | `fetchcord-…-msvc.zip`     | Double-click either program: no console window stays open. In a terminal, `fetchcord.exe` is the command-line tool. |
+| Linux   | `fetchcord-…-x86_64.AppImage` | Make it executable and open it. |
 
-From a terminal the same thing is `rigcord app` (add `--background` to skip
-opening the page). Plain `rigcord` still runs in the foreground until Ctrl+C.
+From a terminal the same thing is `fetchcord app` (add `--background` to skip
+opening the page). Plain `fetchcord` still runs in the foreground until Ctrl+C.
 
 Storage is every built-in drive added up; removable and read-only drives
 and small system partitions are left out unless ticked.
 
 A machine with several GPUs or displays lists each one under *Detected
-values* in the settings page. Tick the ones to show; with none ticked rigcord
+values* in the settings page. Tick the ones to show; with none ticked fetchcord
 shows every real one and leaves out virtual ones (streaming, remote desktop
 and VR displays). In the config file this is `[pick]`, for example
 `gpu = ["NVIDIA GeForce RTX 4080"]` or `disk = ["C:\\", "D:\\"]`.
@@ -78,7 +82,7 @@ its brand and model when available. For example, `Samsung Odyssey G85SB:
 pick them separately. Older resolution-only picks still match every
 monitor running that mode.
 
-Without fastfetch installed, rigcord asks the system itself: on macOS and
+Without fastfetch installed, fetchcord asks the system itself: on macOS and
 Windows it finds the model, GPU, displays and battery as well as the basics.
 With fastfetch it also knows the terminal, package count and more.
 
@@ -89,9 +93,9 @@ With fastfetch it also knows the terminal, package count and more.
 driver and system. A number the GPU does not report is left out, along with
 the line it is on.
 
-- **With fastfetch**, rigcord shows whatever it reports, on every system.
+- **With fastfetch**, fetchcord shows whatever it reports, on every system.
 - **On Linux**, the kernel fills the gaps: AMD cards report all three
-  without fastfetch. Intel cards have no load figure of their own, so rigcord
+  without fastfetch. Intel cards have no load figure of their own, so fetchcord
   adds up the GPU time of your programs; the desktop's compositor usually
   cannot be counted.
 - **For NVIDIA without fastfetch**, `nvidia-smi` is asked instead.
@@ -119,7 +123,7 @@ moment. `/specs-private` shows it only to you.
 It is off until you press **Link Discord** in the settings page (under
 *Discord connection*) and approve the request that appears in your Discord
 app. (If Discord is not open, the sign-in opens in your browser instead.)
-From then on, while rigcord runs, it
+From then on, while fetchcord runs, it
 answers the command itself. Nothing is stored on any server: no hardware
 details and no account. The card is named after the kind of computer
 ("Desktop"), not its hostname, and you can rename it. **Unlink** forgets the
@@ -130,14 +134,14 @@ drives, the mainboard or anything else you would rather keep to yourself.
 
 `/specs-compare @someone` puts your computer next to theirs in one message.
 It keeps to the hardware; load, temperatures and single drives stay in `/specs`.
-Both of you need rigcord running and linked. Nothing is read from either
+Both of you need fetchcord running and linked. Nothing is read from either
 computer until the person you asked presses **Compare**; they can also
 decline. It ends with a verdict: who has more memory and storage, and who has
 gone longest without a reboot or a reinstall. Rows either of you hides are
 not judged. **Allow comparisons** in the settings page turns comparing
 off altogether.
 
-With rigcord on several computers, the command's `computer` option lists the
+With fetchcord on several computers, the command's `computer` option lists the
 ones running, and **Default computer** decides which answers a plain `/specs`.
 
 The relay service is in [service/specs](service/specs), and
@@ -148,11 +152,13 @@ The relay service is in [service/specs](service/specs), and
 - **Pause for games** (off by default) clears the presence while a game
   started through Steam is running, so your profile shows the game. It
   works on Linux and Windows; games from other launchers are not detected.
+  The `pause_when` list in the config file adds more programs to watch for
+  by name, so presence also pauses while any of them is running.
 - **New versions**: once a day the background app asks GitHub whether a newer
   release exists, installs it and restarts as the new version. It waits until
   the settings page has not been used for half an hour. `install_updates =
   false` makes it only say so in the settings page, and `check_updates =
-  false` stops it from looking. `rigcord update` updates right away.
+  false` stops it from looking. `fetchcord update` updates right away.
 
   This works for the AppImage, the macOS application and the programs from an
   archive. Copies installed by winget, cargo or a Linux package manager are
@@ -164,14 +170,14 @@ Install the binary somewhere permanent first, then turn autostart on:
 
 ```bash
 cargo install --path crates/cli
-rigcord autostart enable
+fetchcord autostart enable
 ```
 
-`rigcord autostart status` says whether it is on, and `rigcord autostart disable` turns it off. Nothing needs administrator rights: Linux gets a systemd user service (or an autostart entry where there is no systemd user session), macOS a launch agent, and Windows a value in your user's `Run` registry key. If Discord is not open yet, rigcord waits for it.
+`fetchcord autostart status` says whether it is on, and `fetchcord autostart disable` turns it off. Nothing needs administrator rights: Linux gets a systemd user service (or an autostart entry where there is no systemd user session), macOS a launch agent, and Windows a value in your user's `Run` registry key. If Discord is not open yet, fetchcord waits for it.
 
 ## Setting it up as your own
 
-rigcord needs no setup: it ships with the project's Discord application and icon address built in. Two settings, on the settings page under "Discord connection", let you replace them:
+fetchcord needs no setup: it ships with the project's Discord application and icon address built in. Two settings, on the settings page under "Discord connection", let you replace them:
 
 1. A Discord application of your own, from the [developer portal](https://discord.com/developers/applications). Its name is what shows as the activity title.
 2. An icon address of your own: a public https address serving `index.json` and the `icons` folder.
@@ -205,7 +211,7 @@ An update is a program, so it is held to more:
 
 - It comes only from this project's GitHub releases, over https. No setting
   can point it somewhere else. If the project is renamed or moved on GitHub,
-  rigcord follows GitHub's own forwarding to the new place.
+  fetchcord follows GitHub's own forwarding to the new place.
 - It must match the SHA-256 checksum published with the release, start on
   your computer, and report the expected version. Only then is the old copy
   replaced; if anything fails, the old one stays.
@@ -217,13 +223,13 @@ decide about each version yourself.
 
 ## Releasing
 
-Pushing a tag such as `v0.1.0` builds binaries for Linux, macOS (Apple silicon and Intel) and Windows and attaches them, with checksums, to a GitHub release. Every push and pull request runs the tests on all three systems.
+Pushing a tag such as `v4.0.0` builds binaries for Linux, macOS (Apple silicon and Intel) and Windows and attaches them, with checksums, to a GitHub release. Every push and pull request runs the tests on all three systems.
 
 ## Layout
 
 | Path | What it is |
 | --- | --- |
-| `crates/cli` | The `rigcord` binary: config, cards, run loop, settings page |
+| `crates/cli` | The `fetchcord` binary: config, cards, run loop, settings page |
 | `crates/probe` | System detection: fastfetch plus a native fallback |
 | `crates/db` | Database format, validator, matcher and the `dbc` tool |
 | `crates/rpc` | Discord local IPC client |
@@ -235,6 +241,8 @@ Pushing a tag such as `v0.1.0` builds binaries for Linux, macOS (Apple silicon a
 
 ## Credits
 
+- Original FetchCord and its contributors, for the project and the idea this rewrite carries forward.
+- [nyannoying1337](https://github.com/nyannoying1337) and rigcord contributors, whose Rust implementation FetchCord 4 is based on.
 - Match patterns and legacy Discord application IDs started from the original FetchCord's tables (MIT).
 - Brand logo shapes come from [Simple Icons](https://simpleicons.org) (CC0). They are trademarks of their owners; see [db/icons/NOTICE.md](db/icons/NOTICE.md).
 

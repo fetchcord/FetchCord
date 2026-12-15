@@ -2,13 +2,13 @@ name: Publish database
 
 # Publishes the icons and the compiled index to GitHub Pages, so that
 #   https://<user>.github.io/<repository>/
-# can be used as `icon_base_url`, and running copies of rigcord pick up new
+# can be used as `icon_base_url`, and running copies of FetchCord pick up new
 # entries from index.json without a new release.
 #
 # One-time setup: repository Settings > Pages > Source: "GitHub Actions".
 on:
   push:
-    branches: [main]
+    branches: [master]
     paths: ["db/**", "crates/db/**", ".github/workflows/database.yml"]
   workflow_dispatch:
 

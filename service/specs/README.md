@@ -1,16 +1,16 @@
 # The /specs service
 
-A small Cloudflare Worker that lets rigcord users post their computer's
+A small Cloudflare Worker that lets FetchCord users post their computer's
 hardware in Discord with `/specs`.
 
 **It stores nothing about anyone.** When someone runs `/specs`, Discord
 calls this service; the service passes the request to that person's own
-running rigcord, over a connection rigcord keeps open, and rigcord posts the
+running FetchCord, over a connection FetchCord keeps open, and FetchCord posts the
 card to Discord itself. Hardware details never pass through here, and no
 account is recorded. The database holds one row, saying which commands were
 last registered with Discord.
 
-The consequence: `/specs` works while rigcord is running on a linked
+The consequence: `/specs` works while FetchCord is running on a linked
 computer, and says so when it is not.
 
 ## Commands
@@ -24,17 +24,17 @@ computer, and says so when it is not.
 
 The first two take an optional `computer`, filled in from the computers that are
 running right now. Without it, the computer marked **Default computer** in
-rigcord answers, or else the one that connected last.
+FetchCord answers, or else the one that connected last.
 
-## How it knows whose rigcord is whose
+## How it knows whose FetchCord is whose
 
 Linking asks the user for approval once, in a popup inside their Discord
 app or, failing that, through Discord's sign-in in the browser. The service
-then hands rigcord a
+then hands FetchCord a
 *pass*: the Discord account ID with the service's signature (HMAC-SHA256,
 keyed with the client secret). The pass goes from Discord's sign-in straight
-to rigcord's settings page on that computer and is kept there, in
-`specs-pass` next to the config. rigcord shows it when it connects, and the
+to FetchCord's settings page on that computer and is kept there, in
+`specs-pass` next to the config. FetchCord shows it when it connects, and the
 signature is all the service checks. Discord's access token is discarded as
 soon as the account ID is known.
 
@@ -84,5 +84,5 @@ application.
    `<address>/interactions`, add `<address>/callback` under **OAuth2 →
    Redirects**, and enable **User Install** under **Installation**.
 7. Open `<address>/` once. It registers the commands and says so.
-8. Point rigcord at it: `specs_url = "<address>/"` in the config, or
+8. Point FetchCord at it: `specs_url = "<address>/"` in the config, or
    `DEFAULT_SPECS_URL` in `crates/cli/src/config.rs` for a build of your own.
