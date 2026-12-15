@@ -11,7 +11,7 @@ A from-scratch rewrite in Rust of the idea behind the original [FetchCord](https
 - **Runs in the background** with a tray icon, and can start at login.
 - **Private by design**: no accounts, no telemetry, nothing stored on a server. See [PRIVACY.md](PRIVACY.md).
 
-Linux is where it is developed and used daily. Windows and macOS builds pass the automated tests on every change, but the tray, the background app and `/specs` have not been tried by hand there yet.
+Linux is where it is developed and used daily. On macOS the background app, linking and `/specs` have been tried by hand on an Apple silicon MacBook. Windows builds pass the automated tests on every change, but the newest features have had little use there yet.
 
 ## Installing
 
@@ -56,7 +56,7 @@ for desktops without a tray.
 
 | System  | Download                 | Notes |
 | ------- | ------------------------ | ----- |
-| macOS   | `rigcord-…-darwin.dmg`   | Drag rigcord to Applications. It is not signed with an Apple developer certificate, so the first time, right-click it and choose **Open**. It has no Dock icon. |
+| macOS   | `rigcord-…-darwin.dmg`   | Drag rigcord to Applications. It is not signed with an Apple developer certificate, so macOS blocks it the first time: open **System Settings > Privacy & Security** and choose **Open Anyway** (before macOS 15, right-click it and choose **Open**). It has no Dock icon. |
 | Windows | `rigcord-…-msvc.zip`     | Double-click either program: no console window stays open. In a terminal, `rigcord.exe` is the command-line tool. |
 | Linux   | `rigcord-…-x86_64.AppImage` | Make it executable and open it. |
 
@@ -98,7 +98,8 @@ the line it is on.
 
 They are only read when a card, `/specs` or the settings page shows them,
 because asking can wake a laptop's sleeping GPU. This has been tried on an
-Intel Arc on Linux; reports from other cards and systems are welcome.
+Intel Arc on Linux and an Apple M5, which has no video memory of its own to
+report; reports from other cards and systems are welcome.
 
 ### Install age
 
