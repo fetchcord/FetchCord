@@ -7,6 +7,7 @@
 
 use std::fmt;
 use std::io::{Read, Write};
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -14,7 +15,7 @@ use std::time::{Duration, Instant};
 use serde_json::Value;
 
 use crate::gpu::Sensors;
-use crate::{clean_cpu, drives, format_usage, is_virtual, shown, Choice, Choices, Field, Fields};
+use crate::{clean_cpu, drives, format_usage, is_mac_system_drive, is_virtual, shown, Choice, Choices, Field, Fields};
 
 /// Modules requested from fastfetch.
 pub const MODULES: [&str; 16] = [
@@ -55,8 +56,20 @@ pub fn run_gpu_sensors(binary: &str, timeout: Duration) -> Result<String, RunErr
     execute(binary, &["--config", "-", "--format", "json"], Some(CONFIG), timeout)
 }
 
+/// Programs opened from Finder or at login on a Mac get a short search path
+/// without the package managers' folders, so look there too.
+fn locate(binary: &str, on_mac: bool, exists: impl Fn(&Path) -> bool) -> PathBuf {
+    const FOLDERS: [&str; 3] = ["/opt/homebrew/bin", "/usr/local/bin", "/opt/local/bin"];
+    if on_mac && !binary.contains('/') {
+        if let Some(found) = FOLDERS.iter().map(|folder| Path::new(folder).join(binary)).find(|path| exists(path)) {
+            return found;
+        }
+    }
+    PathBuf::from(binary)
+}
+
 fn execute(binary: &str, args: &[&str], input: Option<&str>, timeout: Duration) -> Result<String, RunError> {
-    let mut command = Command::new(binary);
+    let mut command = Command::new(locate(binary, cfg!(target_os = "macos"), |path| path.is_file()));
     // A copy started at sign-in on Windows has no console; without this flag
     // every fastfetch run would flash a console window on screen.
     #[cfg(windows)]
@@ -299,8 +312,39 @@ fn disks(result: &Value) -> Vec<Choice> {
             };
             let kinds = disk["volumeType"].as_array().map(Vec::as_slice).unwrap_or_default();
             let extra = kinds.iter().any(|k| k == "External" || k == "ReadOnly" || k == "Hidden");
-            Some((text(&disk["mountpoint"])?.to_owned(), used, total, extra))
+            let mount = text(&disk["mountpoint"])?.to_owned();
+            let system = is_mac_system_drive(&mount, text(&disk["filesystem"]).unwrap_or_default());
+            Some((mount, used, total, extra && !system))
         })
         .collect();
     drives(volumes)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_macs_sealed_system_drive_counts_but_a_linux_image_does_not() {
+        let shown = |filesystem: &str| {
+            let json = format!(
+                r#"[{{"type":"Disk","result":[
+                    {{"mountpoint":"/","filesystem":"{filesystem}","volumeType":["ReadOnly"],"bytes":{{"total":500000000000,"used":200000000000}}}},
+                    {{"mountpoint":"/Volumes/x","filesystem":"apfs","volumeType":["Regular"],"bytes":{{"total":10000000000,"used":7500000000}}}}]}}]"#
+            );
+            parse(&json).unwrap().remove(&Field::Disk).unwrap()
+        };
+        assert_eq!(shown("apfs"), "193.2 GiB / 475.0 GiB");
+        assert_eq!(shown("composefs"), "7.0 GiB / 9.3 GiB");
+    }
+
+    #[test]
+    fn a_mac_app_finds_homebrews_fastfetch() {
+        let brew = |path: &Path| path == Path::new("/opt/homebrew/bin/fastfetch");
+        assert_eq!(locate("fastfetch", true, brew), Path::new("/opt/homebrew/bin/fastfetch"));
+        // Not installed there, a path given by hand, or another system: as it was.
+        assert_eq!(locate("fastfetch", true, |_| false), Path::new("fastfetch"));
+        assert_eq!(locate("/opt/x/fastfetch", true, |_| true), Path::new("/opt/x/fastfetch"));
+        assert_eq!(locate("fastfetch", false, |_| true), Path::new("fastfetch"));
+    }
 }

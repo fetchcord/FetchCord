@@ -8,7 +8,7 @@ use std::path::Path;
 
 use sysinfo::{CpuRefreshKind, Disks, MemoryRefreshKind, RefreshKind, System};
 
-use crate::{clean_cpu, drives, format_usage, install, shown, Choices, Field, Fields};
+use crate::{clean_cpu, drives, format_usage, install, is_mac_system_drive, shown, Choices, Field, Fields};
 
 /// Unix time the machine booted.
 pub fn boot_time() -> Option<u64> {
@@ -58,7 +58,8 @@ pub fn found() -> (Fields, Choices) {
             .map(|d| {
                 let used = d.total_space().saturating_sub(d.available_space());
                 let mount = d.mount_point().to_string_lossy().into_owned();
-                (mount, used, d.total_space(), d.is_removable() || d.is_read_only())
+                let system = is_mac_system_drive(&mount, &d.file_system().to_string_lossy());
+                (mount, used, d.total_space(), !system && (d.is_removable() || d.is_read_only()))
             })
             .collect();
         let list = drives(volumes);

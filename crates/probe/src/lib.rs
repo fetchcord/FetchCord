@@ -309,6 +309,14 @@ pub(crate) fn format_usage(used: u64, total: u64) -> String {
     format!("{:.1} GiB / {:.1} GiB", used as f64 / GIB, total as f64 / GIB)
 }
 
+/// The drive a Mac starts from. macOS mounts it sealed and read-only and
+/// keeps the user's files on a hidden volume sharing the same space, so being
+/// read-only says nothing about it. (On some Linux systems `/` is a small
+/// read-only image, which is why this is not simply about `/`.)
+pub(crate) fn is_mac_system_drive(mount: &str, filesystem: &str) -> bool {
+    mount == "/" && filesystem.eq_ignore_ascii_case("apfs")
+}
+
 /// Turn the mounted volumes into drives worth counting: `(mount point,
 /// used, total, extra)`, where `extra` marks removable and read-only ones.
 /// A filesystem mounted in several places (btrfs subvolumes) counts once,
