@@ -1,6 +1,6 @@
 [package]
 name = "rigcord"
-version = "0.4.1"
+version = "0.5.0-test"
 default-run = "rigcord"
 edition.workspace = true
 license.workspace = true
