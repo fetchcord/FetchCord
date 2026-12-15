@@ -114,7 +114,7 @@ Rich Presence has room for two lines. With `/specs`, typing the command in
 Discord posts the whole computer: every drive, GPU and display, read at that
 moment. `/specs-private` shows it only to you.
 
-![A /specs card in Discord listing system, processor, graphics, memory, each drive and each display](docs/specs-card.png)
+![A /specs card in Discord with the system's logo, then processor, graphics and memory with their current use, then each drive and each display](docs/specs-card.png)
 
 It is off until you press **Link Discord** in the settings page (under
 *Discord connection*) and approve the request that appears in your Discord
