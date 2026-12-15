@@ -1,8 +1,10 @@
 ; The Windows installer, built by the release workflow with Inno Setup:
 ;   ISCC /DVersion=4.0.0 /DSource=<folder with the two programs> packaging\windows-setup.iss
 ;
-; It installs for the current user only. That needs no administrator, and it
-; lets FetchCord replace its own files when it updates itself.
+; It asks whether to install for the current user or for everyone. For the
+; current user it needs no administrator, and FetchCord can replace its own
+; files when it updates itself. For everyone it goes to Program Files, where
+; FetchCord can only say that a new version is out (see upgrade.rs).
 
 #ifndef Version
   #error Pass the version: /DVersion=4.0.0
@@ -26,7 +28,10 @@ VersionInfoProductName=FetchCord
 VersionInfoDescription=FetchCord installer
 VersionInfoProductTextVersion={#Version}
 PrivilegesRequired=lowest
-DefaultDirName={localappdata}\Programs\FetchCord
+PrivilegesRequiredOverridesAllowed=dialog commandline
+; Settings are the user's own in both cases.
+UsedUserAreasWarning=no
+DefaultDirName={autopf}\FetchCord
 DisableProgramGroupPage=yes
 DisableDirPage=auto
 ArchitecturesAllowed=x64compatible
@@ -63,8 +68,8 @@ Source: "{#Source}\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#Source}\NOTICE.md"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
-Name: "{userprograms}\FetchCord"; Filename: "{app}\fetchcord-app.exe"
-Name: "{userdesktop}\FetchCord"; Filename: "{app}\fetchcord-app.exe"; Tasks: desktopicon
+Name: "{autoprograms}\FetchCord"; Filename: "{app}\fetchcord-app.exe"
+Name: "{autodesktop}\FetchCord"; Filename: "{app}\fetchcord-app.exe"; Tasks: desktopicon
 
 [Run]
 Filename: "{app}\fetchcord-app.exe"; Description: "{cm:LaunchProgram,FetchCord}"; Flags: nowait postinstall skipifsilent

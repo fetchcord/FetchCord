@@ -110,6 +110,18 @@ jobs:
           Check "it left the list of programs" (-not (Test-Path $entry))
           Check "the settings stay when nobody is asked" (Test-Path "$env:APPDATA/fetchcord/config.toml")
 
+          # For everyone: in Program Files, where it must not update itself.
+          $app = "$env:ProgramFiles/FetchCord"
+          $entry = $entry.Replace("HKCU:", "HKLM:")
+          Check "it installs for everyone" ((Start-Process ./setup.exe ($silent + "/ALLUSERS") -Wait -PassThru).ExitCode -eq 0)
+          Check "that copy starts" ((& "$app/fetchcord.exe" --version) -eq "fetchcord $version")
+          Check "everyone has it in the Start menu" (Test-Path "$env:ProgramData/Microsoft/Windows/Start Menu/Programs/FetchCord.lnk")
+          Check "everyone's list of programs has it" ((Get-ItemProperty $entry).DisplayVersion -eq $version)
+          Check "it uninstalls for everyone" ((Start-Process "$app/unins000.exe" $silent -Wait -PassThru).ExitCode -eq 0)
+          Start-Sleep 3
+          Check "that folder is gone" (-not (Test-Path $app))
+          Check "everyone's list of programs is clean" (-not (Test-Path $entry))
+
       - name: Updates itself
         shell: bash
         env:

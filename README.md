@@ -61,7 +61,7 @@ for desktops without a tray.
 | System  | Download                 | Notes |
 | ------- | ------------------------ | ----- |
 | macOS   | `fetchcord-…-darwin.dmg`   | Drag fetchcord to Applications. It is not signed with an Apple developer certificate, so macOS blocks it the first time: open **System Settings > Privacy & Security** and choose **Open Anyway** (before macOS 15, right-click it and choose **Open**). It has no Dock icon. |
-| Windows | `fetchcord-…-setup.exe`  | Installs for your user only, with a Start menu entry and an uninstaller; no administrator needed. It is not signed yet, so Windows may warn: choose **More info > Run anyway**. |
+| Windows | `fetchcord-…-setup.exe`  | Adds a Start menu entry and an uninstaller. Asks whether to install just for you, which needs no administrator, or for all users in `Program Files`, where FetchCord tells you about new versions but cannot install them itself. It is not signed yet, so Windows may warn: choose **More info > Run anyway**. |
 | Windows, without installing | `fetchcord-…-msvc.zip` | Unzip it and open `fetchcord-app.exe`. In a terminal, `fetchcord.exe` is the command-line tool. |
 | Linux   | `fetchcord-…-x86_64.AppImage` | Make it executable and open it. |
 

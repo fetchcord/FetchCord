@@ -62,6 +62,9 @@ fn classify(image: Option<&Path>, exe: &Path) -> Result<Installed, String> {
     if has("WinGet") {
         return Err("this copy was installed with winget; use `winget upgrade`".to_owned());
     }
+    if has("Program Files") || has("Program Files (x86)") {
+        return Err("only an administrator may change Program Files; run the new installer to update".to_owned());
+    }
     if ["/usr/bin", "/usr/sbin", "/bin", "/nix", "/snap", "/app"].iter().any(|place| exe.starts_with(place)) {
         return Err("this copy belongs to your package manager".to_owned());
     }
@@ -358,7 +361,7 @@ mod tests {
             Ok(Installed { kind: Kind::Bundle, path: "/Applications/fetchcord.app".into() }));
         assert_eq!(kind("/home/a/fetchcord/fetchcord"), Ok(Kind::Archive));
         for theirs in ["/usr/bin/fetchcord", "/home/a/.cargo/bin/fetchcord", "/home/a/src/target/debug/fetchcord", "/nix/store/x/bin/fetchcord",
-            "/c/Users/a/AppData/Local/Microsoft/WinGet/Packages/x/fetchcord.exe",
+            "/c/Users/a/AppData/Local/Microsoft/WinGet/Packages/x/fetchcord.exe", "/c/Program Files/FetchCord/fetchcord-app.exe",
             "/private/var/folders/x/AppTranslocation/y/d/fetchcord.app/Contents/MacOS/fetchcord"] {
             assert!(kind(theirs).is_err(), "{theirs}");
         }
