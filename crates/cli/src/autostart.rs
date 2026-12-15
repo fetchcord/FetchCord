@@ -48,6 +48,9 @@ impl Launch {
         if app || cfg!(windows) {
             args.push("--background".to_owned());
         }
+        if app && cfg!(unix) {
+            args.push("--foreground".to_owned());
+        }
         if let Some(config) = config {
             let full = std::fs::canonicalize(config).map_err(|e| format!("{}: {e}", config.display()))?;
             args.push("--config".to_owned());
@@ -527,6 +530,15 @@ mod tests {
         assert!(plist.contains("        <string>/Users/a/&lt;x&gt;.toml</string>\n"));
         assert!(plist.contains("    <key>RunAtLoad</key>\n    <true/>\n"), "{plist}");
         assert!(plist.contains(&format!("<string>{AGENT}</string>")));
+    }
+
+    #[test]
+    fn login_keeps_the_background_app_attached() {
+        let launch = Launch::current(None, true).unwrap();
+        assert!(launch.args.iter().any(|arg| arg == "app"));
+        assert!(launch.args.iter().any(|arg| arg == "--background"));
+        #[cfg(unix)]
+        assert!(launch.args.iter().any(|arg| arg == "--foreground"));
     }
 
     #[test]
