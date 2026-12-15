@@ -7,7 +7,7 @@ use std::process::ExitCode;
 use db::{Category, Database, Index};
 
 const USAGE: &str = "\
-dbc - rigcord icon database tool
+dbc - FetchCord icon database tool
 
 usage:
   dbc check                          validate the database

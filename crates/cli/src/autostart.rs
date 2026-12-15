@@ -1,4 +1,4 @@
-//! `rigcord autostart`: start rigcord when the user logs in.
+//! `fetchcord autostart`: start FetchCord when the user logs in.
 //!
 //! Each system has its own mechanism, and all of them are per-user, so
 //! nothing here needs administrator rights:
@@ -17,8 +17,8 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-const UNIT: &str = "rigcord.service";
-const AGENT: &str = "rigcord.autostart";
+const UNIT: &str = "fetchcord.service";
+const AGENT: &str = "fetchcord.autostart";
 const RUN_KEY: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run";
 
 /// What to start at login: the program and the arguments after it.
@@ -59,8 +59,8 @@ impl Launch {
         let inside_build = self.program.components().any(|c| c.as_os_str() == "target");
         inside_build.then(|| {
             format!(
-                "note: {} is inside a build directory; install rigcord somewhere permanent \
-                 (for example `cargo install --path crates/cli`) and run `rigcord autostart enable` again from there",
+                "note: {} is inside a build directory; install FetchCord somewhere permanent \
+                 (for example `cargo install --path crates/cli`) and run `fetchcord autostart enable` again from there",
                 self.program.display()
             )
         })
@@ -93,7 +93,7 @@ pub fn systemd_unit(launch: &Launch) -> Result<String, String> {
     let command = launch.words()?.into_iter().map(quote).collect::<Vec<_>>().join(" ");
     Ok(format!(
         "[Unit]\n\
-         Description=rigcord: system information as Discord Rich Presence\n\
+         Description=FetchCord: system information as Discord Rich Presence\n\
          \n\
          [Service]\n\
          ExecStart={command}\n\
@@ -126,7 +126,7 @@ pub fn desktop_entry(launch: &Launch) -> Result<String, String> {
     Ok(format!(
         "[Desktop Entry]\n\
          Type=Application\n\
-         Name=rigcord\n\
+         Name=FetchCord\n\
          Comment=System information as Discord Rich Presence\n\
          Exec={command}\n\
          Terminal=false\n\
@@ -221,7 +221,7 @@ mod system {
         Ok(config_home()?.join("systemd/user").join(UNIT))
     }
     fn entry_path() -> Result<PathBuf, String> {
-        Ok(config_home()?.join("autostart/rigcord.desktop"))
+        Ok(config_home()?.join("autostart/fetchcord.desktop"))
     }
     /// Is there a systemd user session to talk to?
     fn has_systemd() -> bool {
@@ -236,15 +236,15 @@ mod system {
             must("systemctl", &["--user", "enable", UNIT])?;
             remove(&entry_path()?)?; // never start twice
             Ok(format!(
-                "rigcord will start when you log in (systemd user service, {}).\n\
-                 To start it right now:  systemctl --user start rigcord\n\
-                 To read its messages:   journalctl --user -u rigcord",
+                "FetchCord will start when you log in (systemd user service, {}).\n\
+                 To start it right now:  systemctl --user start fetchcord\n\
+                 To read its messages:   journalctl --user -u fetchcord",
                 path.display()
             ))
         } else {
             let path = entry_path()?;
             write(&path, &desktop_entry(launch)?)?;
-            Ok(format!("rigcord will start when you log in (autostart entry, {}).", path.display()))
+            Ok(format!("FetchCord will start when you log in (autostart entry, {}).", path.display()))
         }
     }
 
@@ -262,7 +262,7 @@ mod system {
             }
         }
         removed |= remove(&entry_path()?)?;
-        Ok(if removed { "rigcord will no longer start when you log in." } else { "Autostart was not enabled." }.to_owned())
+        Ok(if removed { "FetchCord will no longer start when you log in." } else { "Autostart was not enabled." }.to_owned())
     }
 
     pub fn status() -> Result<String, String> {
@@ -294,7 +294,7 @@ mod system {
         let path = agent_path()?;
         write(&path, &launchd_plist(launch)?)?;
         Ok(format!(
-            "rigcord will start when you log in (launch agent, {}).\n\
+            "FetchCord will start when you log in (launch agent, {}).\n\
              To start it right now:  launchctl load {}",
             path.display(),
             path.display()
@@ -309,7 +309,7 @@ mod system {
         // Stops a copy launchd started; fails harmlessly when it never loaded.
         let _ = ran("launchctl", &["unload", text(&path)?]);
         remove(&path)?;
-        Ok("rigcord will no longer start when you log in.".to_owned())
+        Ok("FetchCord will no longer start when you log in.".to_owned())
     }
 
     pub fn status() -> Result<String, String> {
@@ -324,20 +324,20 @@ mod system {
 
     pub fn enable(launch: &Launch) -> Result<String, String> {
         let command = run_key_command(launch)?;
-        must("reg", &["add", RUN_KEY, "/v", "rigcord", "/t", "REG_SZ", "/d", &command, "/f"])?;
-        Ok("rigcord will start when you sign in (registry Run key for your user).".to_owned())
+        must("reg", &["add", RUN_KEY, "/v", "fetchcord", "/t", "REG_SZ", "/d", &command, "/f"])?;
+        Ok("FetchCord will start when you sign in (registry Run key for your user).".to_owned())
     }
 
     pub fn disable() -> Result<String, String> {
-        if !ran("reg", &["query", RUN_KEY, "/v", "rigcord"])? {
+        if !ran("reg", &["query", RUN_KEY, "/v", "fetchcord"])? {
             return Ok("Autostart was not enabled.".to_owned());
         }
-        must("reg", &["delete", RUN_KEY, "/v", "rigcord", "/f"])?;
-        Ok("rigcord will no longer start when you sign in.".to_owned())
+        must("reg", &["delete", RUN_KEY, "/v", "fetchcord", "/f"])?;
+        Ok("FetchCord will no longer start when you sign in.".to_owned())
     }
 
     pub fn status() -> Result<String, String> {
-        let enabled = ran("reg", &["query", RUN_KEY, "/v", "rigcord"])?;
+        let enabled = ran("reg", &["query", RUN_KEY, "/v", "fetchcord"])?;
         Ok(if enabled { "enabled: registry Run key for your user" } else { "not enabled" }.to_owned())
     }
 }
@@ -363,23 +363,23 @@ mod tests {
 
     #[test]
     fn systemd_unit_quotes_and_escapes() {
-        let unit = systemd_unit(&launch("/opt/my apps/rigcord", &["--config", "/home/a b/100%/$x.toml"])).unwrap();
-        assert!(unit.contains("ExecStart=\"/opt/my apps/rigcord\" \"--config\" \"/home/a b/100%%/$$x.toml\"\n"), "{unit}");
+        let unit = systemd_unit(&launch("/opt/my apps/fetchcord", &["--config", "/home/a b/100%/$x.toml"])).unwrap();
+        assert!(unit.contains("ExecStart=\"/opt/my apps/fetchcord\" \"--config\" \"/home/a b/100%%/$$x.toml\"\n"), "{unit}");
         assert!(unit.contains("WantedBy=default.target"));
         assert!(unit.contains("Restart=on-failure"));
     }
 
     #[test]
     fn desktop_entry_quotes_and_escapes() {
-        let entry = desktop_entry(&launch("/opt/my apps/rigcord", &["--config", "/a/$HOME 50%.toml"])).unwrap();
-        assert!(entry.contains("Exec=\"/opt/my apps/rigcord\" \"--config\" \"/a/\\\\$HOME 50%%.toml\"\n"), "{entry}");
+        let entry = desktop_entry(&launch("/opt/my apps/fetchcord", &["--config", "/a/$HOME 50%.toml"])).unwrap();
+        assert!(entry.contains("Exec=\"/opt/my apps/fetchcord\" \"--config\" \"/a/\\\\$HOME 50%%.toml\"\n"), "{entry}");
         assert!(entry.starts_with("[Desktop Entry]\nType=Application\n"));
     }
 
     #[test]
     fn launchd_plist_escapes_xml() {
-        let plist = launchd_plist(&launch("/Applications/R&D/rigcord", &["--config", "/Users/a/<x>.toml"])).unwrap();
-        assert!(plist.contains("        <string>/Applications/R&amp;D/rigcord</string>\n"), "{plist}");
+        let plist = launchd_plist(&launch("/Applications/R&D/fetchcord", &["--config", "/Users/a/<x>.toml"])).unwrap();
+        assert!(plist.contains("        <string>/Applications/R&amp;D/fetchcord</string>\n"), "{plist}");
         assert!(plist.contains("        <string>/Users/a/&lt;x&gt;.toml</string>\n"));
         assert!(plist.contains("    <key>RunAtLoad</key>\n    <true/>\n"), "{plist}");
         assert!(plist.contains(&format!("<string>{AGENT}</string>")));
@@ -388,20 +388,20 @@ mod tests {
     #[test]
     fn run_key_command_quotes_each_word() {
         let command =
-            run_key_command(&launch(r"C:\Program Files\rigcord\rigcord.exe", &["--background", "--config", r"C:\Users\a b\c.toml"]))
+            run_key_command(&launch(r"C:\Program Files\fetchcord\fetchcord.exe", &["--background", "--config", r"C:\Users\a b\c.toml"]))
                 .unwrap();
-        assert_eq!(command, r#""C:\Program Files\rigcord\rigcord.exe" "--background" "--config" "C:\Users\a b\c.toml""#);
+        assert_eq!(command, r#""C:\Program Files\fetchcord\fetchcord.exe" "--background" "--config" "C:\Users\a b\c.toml""#);
         assert!(run_key_command(&launch(r#"C:\a"b.exe"#, &[])).is_err());
     }
 
     #[test]
     fn line_breaks_are_refused() {
-        assert!(systemd_unit(&launch("/opt/rig\ncord", &[])).is_err());
+        assert!(systemd_unit(&launch("/opt/fetch\ncord", &[])).is_err());
     }
 
     #[test]
     fn build_directory_is_flagged() {
-        assert!(launch("/home/a/rigcord/target/debug/rigcord", &[]).warning().is_some());
-        assert!(launch("/usr/bin/rigcord", &[]).warning().is_none());
+        assert!(launch("/home/a/fetchcord/target/debug/fetchcord", &[]).warning().is_some());
+        assert!(launch("/usr/bin/fetchcord", &[]).warning().is_none());
     }
 }

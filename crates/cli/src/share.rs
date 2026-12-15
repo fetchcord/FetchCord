@@ -2,9 +2,9 @@
 //!
 //! Strictly opt-in, and nothing is stored anywhere but here. Linking gives
 //! this computer a pass: the Discord account ID with the service's signature.
-//! While rigcord runs it keeps one connection to the service open, showing
+//! While FetchCord runs it keeps one connection to the service open, showing
 //! that pass. When the account's owner types /specs, the service passes the
-//! request down that connection and rigcord posts the card to Discord
+//! request down that connection and FetchCord posts the card to Discord
 //! itself, read fresh at that moment. The service never sees the hardware.
 
 use std::io::ErrorKind;
@@ -112,7 +112,7 @@ pub enum Check {
 }
 
 /// Show the pass to the service without opening the real connection, which
-/// would push out the copy of rigcord that is using it.
+/// would push out the copy of FetchCord that is using it.
 pub fn check(base: &str, config_path: &Path) -> Check {
     let Some(pass) = pass(config_path) else { return Check::NotLinked };
     match agent().get(&format!("{base}v1/live")).set("Authorization", &format!("Bearer {pass}")).call() {
@@ -277,7 +277,7 @@ pub fn card(config: &Config, snapshot: &Snapshot, database: &Database) -> Value 
         "color": 0x7b86f5,
         "fields": fields,
         "thumbnail": icon,
-        "footer": { "text": "rigcord" },
+        "footer": { "text": "FetchCord" },
     })
 }
 
@@ -287,8 +287,8 @@ fn unreadable() -> Value {
     json!({
         "title": "Settings problem",
         "color": 0x7b86f5,
-        "fields": [{ "name": "System", "value": "rigcord cannot read its settings on this computer. `rigcord doctor` says what is wrong." }],
-        "footer": { "text": "rigcord" },
+        "fields": [{ "name": "System", "value": "FetchCord cannot read its settings on this computer. `fetchcord doctor` says what is wrong." }],
+        "footer": { "text": "FetchCord" },
     })
 }
 
@@ -428,7 +428,7 @@ fn connect(base: &str, pass: &str, name: &str, main: bool) -> Result<Socket, Str
     Ok(socket)
 }
 
-/// Run for as long as rigcord does: while this computer is linked, stay
+/// Run for as long as FetchCord does: while this computer is linked, stay
 /// connected and answer each /specs. `snapshot` reads the machine afresh;
 /// its second argument asks for everything, which a card needs.
 pub fn listen(config_path: PathBuf, database: Database, snapshot: impl Fn(&Config, bool) -> Snapshot) {

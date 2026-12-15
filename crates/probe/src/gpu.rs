@@ -265,7 +265,7 @@ mod tests {
     #[cfg(target_os = "linux")]
     #[test]
     fn amd_numbers_come_from_the_kernel_without_fastfetch() {
-        let root = std::env::temp_dir().join(format!("rigcord-gpu-{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("fetchcord-gpu-{}", std::process::id()));
         let write = |path: &str, text: &str| {
             let path = root.join(path);
             std::fs::create_dir_all(path.parent().unwrap()).unwrap();

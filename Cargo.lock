@@ -1766,8 +1766,8 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cab834c73d247e67f4fae452806d17d3c7501756d98c8808d7c9c7aa7d18f973"
 
 [[package]]
-name = "rigcord"
-version = "0.5.1"
+name = "fetchcord"
+version = "4.0.0"
 dependencies = [
  "db",
  "probe",
@@ -1775,6 +1775,7 @@ dependencies = [
  "rpc",
  "serde",
  "serde_json",
+ "sysinfo",
  "tao",
  "tiny_http",
  "toml 0.8.23",

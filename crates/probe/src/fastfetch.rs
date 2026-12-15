@@ -18,9 +18,9 @@ use crate::gpu::Sensors;
 use crate::{clean_cpu, drives, format_usage, is_mac_system_drive, is_virtual, shown, Choice, Choices, Field, Fields};
 
 /// Modules requested from fastfetch.
-pub const MODULES: [&str; 16] = [
-    "OS", "Kernel", "CPU", "GPU", "Memory", "Packages", "Shell", "Terminal", "DE", "WM", "Host",
-    "Board", "Chassis", "Display", "Battery", "Disk",
+pub const MODULES: [&str; 17] = [
+    "OS", "Kernel", "CPU", "GPU", "Memory", "Packages", "Shell", "Terminal", "DE", "WM", "Font",
+    "Host", "Board", "Chassis", "Display", "Battery", "Disk",
 ];
 
 #[derive(Debug)]
@@ -146,6 +146,7 @@ pub fn parse_all(json: &str) -> Result<(Fields, Choices), serde_json::Error> {
             "Terminal" => text(&result["prettyName"]).map(|s| (Field::Terminal, s.to_owned())),
             "DE" => with_version(result).map(|s| (Field::De, s)),
             "WM" => window_manager(result).map(|s| (Field::Wm, s)),
+            "Font" => font(result).map(|s| (Field::Font, s)),
             "Host" => text(&result["name"]).map(|s| (Field::Host, s.to_owned())),
             "Board" => {
                 board = join_words(&[text(&result["vendor"]), text(&result["name"])]);
@@ -254,6 +255,21 @@ fn with_version(result: &Value) -> Option<String> {
     join_words(&[Some(name), text(&result["version"])])
 }
 
+/// ".AppleSystemUIFont [System], Helvetica [User]"
+fn font(result: &Value) -> Option<String> {
+    if let Some(display) = text(&result["display"]) {
+        return Some(display.to_owned());
+    }
+    let fonts: Vec<&str> = result["fonts"]
+        .as_array()
+        .map(Vec::as_slice)
+        .unwrap_or_default()
+        .iter()
+        .filter_map(text)
+        .collect();
+    (!fonts.is_empty()).then(|| fonts.join(", "))
+}
+
 /// "KWin (Wayland)"
 fn window_manager(result: &Value) -> Option<String> {
     let name = text(&result["prettyName"])?;
@@ -336,6 +352,16 @@ mod tests {
         };
         assert_eq!(shown("apfs"), "193.2 GiB / 475.0 GiB");
         assert_eq!(shown("composefs"), "7.0 GiB / 9.3 GiB");
+    }
+
+    #[test]
+    fn reads_the_font_module() {
+        let json = r#"[{"type":"Font","result":{"display":" .AppleSystemUIFont [System], Helvetica [User] ","fonts":[".AppleSystemUIFont","Helvetica"]}}]"#;
+        assert_eq!(parse(json).unwrap().get(&Field::Font).map(String::as_str), Some(".AppleSystemUIFont [System], Helvetica [User]"));
+        let fallback = r#"[{"type":"Font","result":{"fonts":["Iosevka","JetBrains Mono",""]}}]"#;
+        assert_eq!(parse(fallback).unwrap().get(&Field::Font).map(String::as_str), Some("Iosevka, JetBrains Mono"));
+        let empty = r#"[{"type":"Font","result":{"display":"  ","fonts":[]}}]"#;
+        assert!(!parse(empty).unwrap().contains_key(&Field::Font));
     }
 
     #[test]

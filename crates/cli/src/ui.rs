@@ -1,4 +1,4 @@
-//! `rigcord ui`: a settings page served on localhost.
+//! `fetchcord ui`: a settings page served on localhost.
 //!
 //! The page edits the same config file the presence reads. The server only
 //! listens on 127.0.0.1, and because any website can make a browser send
@@ -30,7 +30,7 @@ mod embedded {
 }
 
 const PAGE: &str = include_str!("ui.html");
-const TOKEN_HEADER: &str = "X-Rigcord-Token";
+const TOKEN_HEADER: &str = "X-Fetchcord-Token";
 const MAX_BODY: u64 = 1 << 20;
 
 struct Ui<'a> {
@@ -42,7 +42,7 @@ struct Ui<'a> {
     hosts: [String; 2],
     /// What was last detected, before the config's overrides.
     detected: RefCell<Snapshot>,
-    /// Set when this server belongs to the background app, not `rigcord ui`.
+    /// Set when this server belongs to the background app, not `fetchcord ui`.
     app: Option<App>,
     /// Set by the page's Quit button; the serve loop stops after replying.
     quit: Cell<bool>,
@@ -92,7 +92,7 @@ fn watch_releases(config_path: PathBuf, app: bool, used: Arc<Mutex<Option<Instan
                 let installed = upgrade::installed();
                 match installed.and_then(|installed| upgrade::install(&installed, &release).map(|()| installed)) {
                     Ok(installed) => {
-                        println!("rigcord {version} is installed and starts once the settings page is not in use");
+                        println!("FetchCord {version} is installed and starts once the settings page is not in use");
                         *lock(&found) = Newer { version: Some(version), installed: true, problem: None };
                         while lock(&used).is_some_and(|last| last.elapsed() < LEFT_ALONE) {
                             std::thread::sleep(Duration::from_secs(20));
@@ -106,7 +106,7 @@ fn watch_releases(config_path: PathBuf, app: bool, used: Arc<Mutex<Option<Instan
                         return;
                     }
                     Err(why) => {
-                        eprintln!("rigcord {version} is out but was not installed: {why}");
+                        eprintln!("FetchCord {version} is out but was not installed: {why}");
                         lock(&found).problem = Some(why);
                     }
                 }
@@ -192,7 +192,7 @@ pub fn running_instance(config_path: &Path) -> Option<String> {
     (answer == HELLO).then_some(url)
 }
 
-const HELLO: &str = "rigcord";
+const HELLO: &str = "fetchcord";
 
 type Reply = Response<std::io::Cursor<Vec<u8>>>;
 
@@ -464,7 +464,7 @@ impl Ui<'_> {
             _ => Err("This sign-in was not started from this settings page, or was already used.".to_owned()),
         };
         let (title, text) = match &saved {
-            Ok(()) => ("Linked", "This computer now answers /specs for your Discord account while rigcord runs. You can close this tab."),
+            Ok(()) => ("Linked", "This computer now answers /specs for your Discord account while FetchCord runs. You can close this tab."),
             Err(e) => ("Not linked", e.as_str()),
         };
         let page = format!(
@@ -486,7 +486,7 @@ impl Ui<'_> {
         if Config::load_or_new(path).map_or(true, |old| !old.skipped.is_empty()) {
             let _ = std::fs::copy(path, path.with_extension("toml.old"));
         }
-        let text = format!("# rigcord configuration, written by `rigcord ui`\n\n{}", config.to_toml());
+        let text = format!("# FetchCord configuration, written by `fetchcord ui`\n\n{}", config.to_toml());
         std::fs::write(path, text).map_err(|e| format!("{}: {e}", path.display()))
     }
 

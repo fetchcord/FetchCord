@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>rigcord</title>
+<title>FetchCord</title>
 <style>
   /* One system for the whole page: charcoal surfaces, hairline separators
      instead of boxes, a single accent, and a 4px spacing grid. */
@@ -247,7 +247,7 @@
 <body>
 <div class="app">
   <header class="top">
-    <div class="brand"><i></i>rigcord</div>
+    <div class="brand"><i></i>FetchCord</div>
     <div class="file" id="file"></div>
     <div class="state" id="state" role="status"><span></span></div>
     <button class="btn primary" id="save">Save changes <kbd id="save-key"></kbd></button>
@@ -304,7 +304,7 @@ function h(tag, props = {}, ...children) {
 const put = (el, ...children) => el.replaceChildren(...children.flat().filter(c => c != null && c !== false));
 
 async function api(path, body) {
-  const response = await fetch(path, { method: body ? "POST" : "GET", headers: { "X-Rigcord-Token": TOKEN },
+  const response = await fetch(path, { method: body ? "POST" : "GET", headers: { "X-Fetchcord-Token": TOKEN },
     body: body ? JSON.stringify(body) : undefined });
   if (!response.ok) throw new Error(await response.text());
   return response.json();
@@ -315,7 +315,7 @@ function changed() { say("Unsaved changes", "dirty"); clearTimeout(timer); timer
 
 // What the server expects: the same shape as the config file.
 function payload() {
-  return { client_id: cfg.client_id || null, icon_base_url: cfg.icon_base_url || null, specs_url: cfg.specs_url || null, specs_name: cfg.specs_name || null, specs_main: cfg.specs_main, specs_hide: cfg.specs_hide, specs_compare: cfg.specs_compare, check_updates: cfg.check_updates, install_updates: cfg.install_updates, pause_for_games: cfg.pause_for_games, update_database: cfg.update_database, legacy_apps: cfg.legacy_apps,
+  return { client_id: cfg.client_id || null, icon_base_url: cfg.icon_base_url || null, specs_url: cfg.specs_url || null, specs_name: cfg.specs_name || null, specs_main: cfg.specs_main, specs_hide: cfg.specs_hide, specs_compare: cfg.specs_compare, check_updates: cfg.check_updates, install_updates: cfg.install_updates, pause_for_games: cfg.pause_for_games, pause_when: cfg.pause_when, update_database: cfg.update_database, legacy_apps: cfg.legacy_apps,
     fastfetch: cfg.fastfetch, fields: cfg.fields, pick: cfg.pick, button: cfg.button,
     cycle: cfg.cycle.map(c => ({ details: c.details || null, state: c.state || null, large: c.large || null,
       small: c.small || null, seconds: Number(c.seconds) || 0 })) };
@@ -504,7 +504,7 @@ async function shareLoad(action) {
   try {
     share = await api("/api/share" + (action ? "/" + action : ""), action ? {} : undefined);
     if (share.error) say(share.error, "bad");
-  } catch (_) { share = { ...share, busy: false }; say("Lost the connection to rigcord.", "bad"); }
+  } catch (_) { share = { ...share, busy: false }; say("Lost the connection to FetchCord.", "bad"); }
   clearTimeout(shareTimer);
   if (share.state === "pending") shareTimer = setTimeout(() => shareLoad(), 3000);
   if (tab === "connection") drawPage();
@@ -515,7 +515,7 @@ function pageDetected() {
   const found = state.fields.filter(f => state.detected[f]).length;
   return [
     h("div", { className: "head" }, h("div", {}, h("h2", {}, "Detected values"),
-      h("p", {}, `${found} of ${state.fields.length} values were read from this machine. Replace one that is wrong, or hide it from every card. The terminal is the usual one to fix: it is whatever started rigcord.`))),
+      h("p", {}, `${found} of ${state.fields.length} values were read from this machine. Replace one that is wrong, or hide it from every card. The terminal is the usual one to fix: it is whatever started FetchCord.`))),
     h("div", { className: "list" }, state.fields.map(f => {
       const hidden = cfg.fields[f] === "";
       const list = state.choices[f] || [];
@@ -526,7 +526,7 @@ function pageDetected() {
         return matches.length ? matches.map(c => c.text) : [p];
       });
       // Several of one thing (GPUs, displays): tick the ones to show. With
-      // none ticked rigcord shows every real one and skips the virtual ones.
+      // none ticked FetchCord shows every real one and skips the virtual ones.
       const picker = list.length > 1 && h("div", { className: "pick", role: "group", "aria-label": `Which ${f} to show` },
         list.map(c => h("label", { className: "opt" + (c.virtual ? " virt" : "") },
           h("input", { type: "checkbox", checked: picked.includes(c.text), disabled: hidden || !!cfg.fields[f], onchange: e => {
@@ -559,28 +559,28 @@ function pageConnection() {
     h("div", { className: "label" }, h("h3", {}, title), h("p", {}, help)), h("div", { className: "control" }, control));
   return [
     h("div", { className: "head" }, h("div", {}, h("h2", {}, "Discord connection"),
-      h("p", {}, "rigcord works as it is. Change these only to show your activity under an application name of your own, or to use icons of your own."))),
+      h("p", {}, "FetchCord works as it is. Change these only to show your activity under an application name of your own, or to use icons of your own."))),
     h("div", { className: "list" },
-      item("Start at login", "Run rigcord in the background whenever you sign in to this computer.",
-        h("span", { className: "switch" }, h("input", { type: "checkbox", checked: state.autostart, "aria-label": "Start rigcord at login",
+      item("Start at login", "Run FetchCord in the background whenever you sign in to this computer.",
+        h("span", { className: "switch" }, h("input", { type: "checkbox", checked: state.autostart, "aria-label": "Start FetchCord at login",
           onchange: async e => {
             try {
               const done = await api("/api/autostart/" + (e.target.checked ? "on" : "off"), {});
               state.autostart = done.autostart;
-              say(done.error || (done.autostart ? "rigcord will start at login" : "rigcord will not start at login"), done.error ? "bad" : "ok");
-            } catch (_) { say("Not changed: lost the connection to rigcord.", "bad"); }
+              say(done.error || (done.autostart ? "FetchCord will start at login" : "FetchCord will not start at login"), done.error ? "bad" : "ok");
+            } catch (_) { say("Not changed: lost the connection to FetchCord.", "bad"); }
             drawPage();
           } }), h("i"))),
       share.available && item("Answer /specs",
-        share.state === "linked" ? `Linked. While rigcord runs, typing /specs in Discord posts this computer in full: every drive, GPU and display, read at that moment. Nothing is stored anywhere else; unlinking just forgets the link here.`
+        share.state === "linked" ? `Linked. While FetchCord runs, typing /specs in Discord posts this computer in full: every drive, GPU and display, read at that moment. Nothing is stored anywhere else; unlinking just forgets the link here.`
           : share.state === "pending" && share.where === "discord" ? "Approve the request that just appeared in your Discord app."
           : share.state === "pending" ? "Discord is not open, so the sign-in opened in your browser. Finish it in that tab."
-          : "Lets you type /specs in Discord to post this computer's hardware in full. Off until you link. rigcord then posts the card itself when you ask; no hardware details or account are stored on any server.",
+          : "Lets you type /specs in Discord to post this computer's hardware in full. Off until you link. FetchCord then posts the card itself when you ask; no hardware details or account are stored on any server.",
         h("button", { className: "btn", disabled: share.busy, onclick: () => shareAct(share.state === "off" ? "link" : "unlink") },
           share.state === "linked" ? "Unlink" : share.state === "pending" ? "Cancel" : "Link Discord")),
       share.available && share.state === "linked" && item("Name on the card", "What this computer is called on its card and in the command's list. Avoid your real name.",
         text("specs_name", share.name)),
-      share.available && share.state === "linked" && item("Default computer", "With rigcord running on several computers, a plain /specs is answered by this one.",
+      share.available && share.state === "linked" && item("Default computer", "With FetchCord running on several computers, a plain /specs is answered by this one.",
         h("span", { className: "switch" }, h("input", { type: "checkbox", checked: cfg.specs_main, "aria-label": "Answer a plain /specs from this computer",
           onchange: e => { cfg.specs_main = e.target.checked; changed(); } }), h("i"))),
       share.available && share.state === "linked" && item("Rows on the card", "Untick anything you would rather not post, such as drive paths or the mainboard.",
@@ -594,18 +594,18 @@ function pageConnection() {
       state.games_detected && item("Pause for games", "Clear the presence while a game started through Steam is running, so your profile shows the game. Games from other launchers are not detected.",
         h("span", { className: "switch" }, h("input", { type: "checkbox", checked: cfg.pause_for_games, "aria-label": "Pause the presence while a Steam game runs",
           onchange: e => { cfg.pause_for_games = e.target.checked; changed(); } }), h("i"))),
-      state.app && item("Running in the background", "rigcord keeps running after you close this page. Open it again to come back here.",
+      state.app && item("Running in the background", "FetchCord keeps running after you close this page. Open it again to come back here.",
         h("button", { className: "btn", onclick: async () => {
           try { await api("/api/quit", {}); } catch (_) {}
-          say("rigcord has quit. You can close this page.", "bad");
+          say("FetchCord has quit. You can close this page.", "bad");
           document.body.classList.add("gone");
-        } }, "Quit rigcord")),
-      item("Application ID", "Leave empty to appear as rigcord. An application of your own, from the Discord developer portal, shows its name as the title instead.", text("client_id", state.defaults.client_id, "numeric")),
-      item("Icon address", "Leave empty to use rigcord's published icons. Set it to serve a database of your own.", text("icon_base_url", state.defaults.icon_base_url)),
-      item("Database updates", "Fetch new entries from the icon address when rigcord starts and once a day.",
+        } }, "Quit FetchCord")),
+      item("Application ID", "Leave empty to appear as FetchCord. An application of your own, from the Discord developer portal, shows its name as the title instead.", text("client_id", state.defaults.client_id, "numeric")),
+      item("Icon address", "Leave empty to use FetchCord's published icons. Set it to serve a database of your own.", text("icon_base_url", state.defaults.icon_base_url)),
+      item("Database updates", "Fetch new entries from the icon address when FetchCord starts and once a day.",
         h("span", { className: "switch" }, h("input", { type: "checkbox", checked: cfg.update_database, "aria-label": "Update the database automatically",
           onchange: e => { cfg.update_database = e.target.checked; changed(); } }), h("i"))),
-      item("New versions", `Look once a day for a newer rigcord and say so here. This is version ${state.version}.`,
+      item("New versions", `Look once a day for a newer FetchCord and say so here. This is version ${state.version}.`,
         h("span", { className: "switch" }, h("input", { type: "checkbox", checked: cfg.check_updates, "aria-label": "Look for new versions",
           onchange: e => { cfg.check_updates = e.target.checked; changed(); } }), h("i"))),
       item("Install new versions", "Download a new version from GitHub, check it and switch to it, without asking. Copies from a package manager are left to it.",
@@ -650,7 +650,7 @@ function drawPreview() {
     : h("div", { className: cls + " standin", title: "Artwork stored in the original FetchCord's Discord application" }, standIn);
   const s = a.timestamps ? Math.max(0, Math.floor(Date.now() / 1000) - a.timestamps.start) : null;
   const two = n => String(n).padStart(2, "0");
-  const app = pick.legacy ? "Original FetchCord app" : cfg.client_id ? "Your Discord app" : "rigcord";
+  const app = pick.legacy ? "Original FetchCord app" : cfg.client_id ? "Your Discord app" : "FetchCord";
   const roster = a.status_display_type === 2 ? a.details : a.status_display_type === 1 ? a.state : app;
   put($("stage"), h("div", { className: "discord" }, member(`Playing ${roster}`),
     h("div", { className: "activity" },
@@ -668,7 +668,7 @@ async function refresh() {
   const mine = ++latest;
   let result;
   try { result = await api("/api/preview", payload()); }
-  catch (e) { result = { error: "Lost the connection to rigcord. Run `rigcord ui` again, then reload this page." }; }
+  catch (e) { result = { error: "Lost the connection to FetchCord. Run `fetchcord ui` again, then reload this page." }; }
   if (mine !== latest) return; // a newer answer is on its way; don't draw over it
   shown = result.error ? { cards: [], skipped: [], warnings: [], error: result.error.replace(/\bcycle (\d+)/g, "Card $1") } : result;
   // Refresh the list without touching the form being typed in.
@@ -683,8 +683,8 @@ async function save() {
     await refresh();
     if (result.error) return say("Not saved: " + result.error.split("\n")[0], "bad");
     $("file").textContent = state.path;
-    say("Saved. A running rigcord picks it up within one loop.", "ok");
-  } catch (e) { say("Not saved: lost the connection to rigcord.", "bad"); }
+    say("Saved. A running FetchCord picks it up within one loop.", "ok");
+  } catch (e) { say("Not saved: lost the connection to FetchCord.", "bad"); }
 }
 
 async function start() {
@@ -692,7 +692,7 @@ async function start() {
   $("save-key").textContent = /Mac/.test(navigator.platform) ? "⌘S" : "Ctrl S";
   state = await api("/api/state");
   const c = state.config;
-  cfg = { client_id: c.client_id || "", icon_base_url: c.icon_base_url || "", specs_url: c.specs_url || "", specs_name: c.specs_name || "", specs_main: !!c.specs_main, specs_hide: c.specs_hide || [], specs_compare: c.specs_compare !== false, check_updates: c.check_updates !== false, install_updates: c.install_updates !== false, pause_for_games: !!c.pause_for_games, update_database: c.update_database, legacy_apps: c.legacy_apps, fastfetch: c.fastfetch,
+  cfg = { client_id: c.client_id || "", icon_base_url: c.icon_base_url || "", specs_url: c.specs_url || "", specs_name: c.specs_name || "", specs_main: !!c.specs_main, specs_hide: c.specs_hide || [], specs_compare: c.specs_compare !== false, check_updates: c.check_updates !== false, install_updates: c.install_updates !== false, pause_for_games: !!c.pause_for_games, pause_when: [...(c.pause_when || [])], update_database: c.update_database, legacy_apps: c.legacy_apps, fastfetch: c.fastfetch,
     fields: { ...c.fields }, pick: Object.fromEntries(Object.entries(c.pick || {}).map(([k, v]) => [k, [...v]])), button: (c.button || []).map(b => ({ ...b })), cycle: c.cycle.map(x => ({ ...x })) };
   $("file").textContent = state.exists ? state.path : `${state.path} (created when you save)`;
   $("save").onclick = save;

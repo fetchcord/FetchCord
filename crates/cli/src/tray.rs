@@ -7,7 +7,7 @@
 use tray_icon::menu::{Menu, MenuEvent, MenuItem};
 use tray_icon::{Icon, MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
 
-/// The app icon at 64x64, as raw RGBA (made from packaging/rigcord.png).
+/// The app icon at 64x64, as raw RGBA (made from packaging/fetchcord.png).
 const ICON: &[u8] = include_bytes!("../../../packaging/tray-64.rgba");
 
 pub enum Action {
@@ -38,12 +38,12 @@ pub fn stop(code: i32) -> bool {
 fn build() -> Result<TrayIcon, String> {
     let menu = Menu::new();
     let open = MenuItem::with_id("open", "Open settings", true, None);
-    let quit = MenuItem::with_id("quit", "Quit rigcord", true, None);
+    let quit = MenuItem::with_id("quit", "Quit FetchCord", true, None);
     menu.append(&open).and_then(|()| menu.append(&quit)).map_err(|e| e.to_string())?;
     let icon = Icon::from_rgba(ICON.to_vec(), 64, 64).map_err(|e| e.to_string())?;
     TrayIconBuilder::new()
-        .with_id("rigcord")
-        .with_tooltip("rigcord")
+        .with_id("fetchcord")
+        .with_tooltip("FetchCord")
         .with_icon(icon)
         .with_menu(Box::new(menu))
         // A left click opens the settings; the menu is on the right button.

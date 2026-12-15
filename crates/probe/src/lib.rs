@@ -29,6 +29,8 @@ pub enum Field {
     Terminal,
     De,
     Wm,
+    /// The desktop's interface font.
+    Font,
     Host,
     Chassis,
     Resolution,
@@ -49,7 +51,7 @@ pub enum Field {
 }
 
 impl Field {
-    pub const ALL: [Field; 24] = [
+    pub const ALL: [Field; 25] = [
         Field::Os,
         Field::Kernel,
         Field::Cpu,
@@ -60,6 +62,7 @@ impl Field {
         Field::Terminal,
         Field::De,
         Field::Wm,
+        Field::Font,
         Field::Host,
         Field::Chassis,
         Field::Resolution,
@@ -90,6 +93,7 @@ impl Field {
             Field::Terminal => "terminal",
             Field::De => "de",
             Field::Wm => "wm",
+            Field::Font => "font",
             Field::Host => "host",
             Field::Chassis => "chassis",
             Field::Resolution => "resolution",

@@ -10,8 +10,9 @@ use serde::{Deserialize, Serialize};
 /// Discord allows 5 presence updates per 20 seconds.
 pub const MIN_SECONDS: u64 = 5;
 
-/// The project's own Discord application, so rigcord works with no setup.
-/// An application id is a public identifier, not a secret.
+/// The project's own Discord application, so FetchCord works with no setup.
+/// An application id is a public identifier, not a secret. These hosted
+/// endpoints and the app id are retained for compatibility.
 pub const DEFAULT_CLIENT_ID: &str = "1581139672741191713";
 /// Where the project publishes `db/icons` and `index.json`.
 pub const DEFAULT_ICON_BASE_URL: &str = "https://nyannoying1337.github.io/rigcord/";
@@ -19,16 +20,16 @@ pub const DEFAULT_ICON_BASE_URL: &str = "https://nyannoying1337.github.io/rigcor
 /// "" to not offer sharing at all.
 pub const DEFAULT_SPECS_URL: &str = "https://rigcord-specs.nyannoying.workers.dev/";
 
-/// Written by `rigcord init`. Parsing it must give `Config::default()`,
+/// Written by `fetchcord init`. Parsing it must give `Config::default()`,
 /// which a test checks, so the file never drifts from the real defaults.
-pub const DEFAULT_CONFIG: &str = r#"# rigcord configuration
+pub const DEFAULT_CONFIG: &str = r#"# FetchCord configuration
 
-# rigcord works as it is. Set these two only to use a Discord application of
+# FetchCord works as it is. Set these two only to use a Discord application of
 # your own (its name is the title of the activity) or icons of your own.
 # client_id = "123456789012345678"
-# icon_base_url = "https://example.org/rigcord-db/"
+# icon_base_url = "https://example.org/fetchcord-db/"
 
-# Fetch the newest database (index.json) from icon_base_url when rigcord
+# Fetch the newest database (index.json) from icon_base_url when FetchCord
 # starts and once a day, so new entries appear without a new release.
 update_database = true
 
@@ -37,12 +38,16 @@ update_database = true
 # Such a card appears under that application's name instead.
 legacy_apps = false
 
+# Clear the presence while one of these programs is running, so your profile
+# shows that program instead. Matching ignores case and an optional ".exe".
+# pause_when = ["steam", "spotify"]
+
 # fastfetch executable. Set to "" to use only the built-in detection.
 fastfetch = "fastfetch"
 
 # Override or hide a detected value. An empty string hides the field.
 # The terminal is the one most worth setting by hand: it is detected from
-# whatever launched rigcord, which is wrong when it starts at login.
+# whatever launched FetchCord, which is wrong when it starts at login.
 [fields]
 # terminal = "kitty"
 
@@ -56,9 +61,9 @@ fastfetch = "fastfetch"
 # fields is unknown, and a card with nothing to show is skipped.
 # `large` and `small` name the fields whose icons are shown.
 #
-# Fields: os kernel cpu gpu memory packages shell terminal de wm host chassis
-#         resolution battery disk cpu-usage memory-usage swap uptime hostname
-#         gpu-usage gpu-memory gpu-temp install-age
+# Fields: os kernel cpu gpu memory packages shell terminal de wm font host
+#         chassis resolution battery disk cpu-usage memory-usage swap uptime
+#         hostname gpu-usage gpu-memory gpu-temp install-age
 
 [[cycle]]
 details = "{os}"
@@ -128,6 +133,9 @@ pub struct Config {
     /// Clear the presence while a game started through Steam is running.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub pause_for_games: bool,
+    /// Clear the presence while any of these programs is running.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pause_when: Vec<String>,
     pub legacy_apps: bool,
     pub fastfetch: String,
     pub fields: BTreeMap<String, String>,
@@ -145,10 +153,10 @@ pub struct Config {
 }
 
 /// Every key a config file can have. A file may have been written by a newer
-/// rigcord, so other keys are skipped with a warning, not refused.
-const KEYS: [&str; 17] = [
+/// FetchCord, so other keys are skipped with a warning, not refused.
+const KEYS: [&str; 18] = [
     "client_id", "icon_base_url", "update_database", "specs_url", "specs_name", "specs_main", "specs_hide", "specs_compare",
-    "check_updates", "install_updates", "pause_for_games", "legacy_apps", "fastfetch", "fields", "pick", "button", "cycle",
+    "check_updates", "install_updates", "pause_for_games", "pause_when", "legacy_apps", "fastfetch", "fields", "pick", "button", "cycle",
 ];
 const BUTTON_KEYS: [&str; 2] = ["label", "url"];
 const CYCLE_KEYS: [&str; 5] = ["details", "state", "large", "small", "seconds"];
@@ -249,6 +257,7 @@ impl Default for Config {
             check_updates: true,
             install_updates: true,
             pause_for_games: false,
+            pause_when: Vec::new(),
             legacy_apps: false,
             fastfetch: "fastfetch".into(),
             fields: BTreeMap::new(),
@@ -385,6 +394,7 @@ impl Config {
         }
         config.specs_url = config.specs_url.filter(|v| !v.trim().is_empty());
         config.specs_name = config.specs_name.map(|v| v.trim().to_owned()).filter(|v| !v.is_empty());
+        config.pause_when = config.pause_when.into_iter().map(|name| name.trim().to_owned()).filter(|name| !name.is_empty()).collect();
         if config.specs_name.as_ref().is_some_and(|name| name.chars().count() > 32) {
             errors.push("specs_name must be at most 32 characters".into());
         }
@@ -529,7 +539,7 @@ pub fn default_path() -> Option<PathBuf> {
     } else {
         var("XDG_CONFIG_HOME").or_else(|| Some(var("HOME")?.join(".config")))?
     };
-    Some(dir.join("rigcord").join("config.toml"))
+    Some(dir.join("fetchcord").join("config.toml"))
 }
 
 #[cfg(test)]
@@ -547,6 +557,7 @@ mod tests {
         let mut config = Config { client_id: Some("123".into()), ..Config::default() };
         config.fields.insert("terminal".into(), "kitty".into());
         config.buttons.push(Button { label: "Dotfiles".into(), url: "https://example.org".into() });
+        config.pause_when.push("steam".into());
         config.cycles[0].small = None;
         assert_eq!(Config::parse(&config.to_toml()).unwrap(), config);
     }
@@ -618,6 +629,12 @@ mod tests {
     }
 
     #[test]
+    fn pause_when_is_trimmed_and_empties_dropped() {
+        let config = Config::parse("pause_when = [\" steam \", \"\", \"  \", \"Spotify.exe\"]").unwrap();
+        assert_eq!(config.pause_when, ["steam", "Spotify.exe"]);
+    }
+
+    #[test]
     fn a_file_from_a_newer_version_still_works() {
         let config = Config::parse(
             r#"
@@ -667,7 +684,7 @@ mod tests {
     fn the_list_of_known_settings_is_complete() {
         let full = Config {
             client_id: Some("1".into()), icon_base_url: Some("a".into()), specs_url: Some("a".into()), specs_name: Some("a".into()),
-            specs_main: true, specs_hide: vec!["drives".into()], pause_for_games: true,
+            specs_main: true, specs_hide: vec!["drives".into()], pause_for_games: true, pause_when: vec!["steam".into()],
             pick: [("gpu".to_owned(), vec!["a".to_owned()])].into(),
             buttons: vec![Button { label: "a".into(), url: "b".into() }],
             ..Config::default()

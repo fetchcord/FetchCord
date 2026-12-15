@@ -1,4 +1,4 @@
-//! Replace this copy of rigcord with a newer release.
+//! Replace this copy of FetchCord with a newer release.
 //!
 //! The file comes from the project's GitHub releases over https, must match
 //! the checksum published with it, and must start and name its own version
@@ -19,13 +19,13 @@ use crate::update::Release;
 /// A release file is about 10 MiB; anything far beyond that is not ours.
 const LIMIT: u64 = 150 * 1024 * 1024;
 /// Where the new files wait, next to what they replace.
-const STAGE: &str = ".rigcord-update";
-const OLD: &str = "rigcord-old";
+const STAGE: &str = ".fetchcord-update";
+const OLD: &str = "fetchcord-old";
 
 #[derive(Debug, PartialEq, Clone, Copy)]
 enum Kind {
     AppImage,
-    /// `rigcord.app`
+    /// `fetchcord.app`
     Bundle,
     /// The program itself, from a .tar.gz or .zip.
     Archive,
@@ -66,7 +66,7 @@ fn classify(image: Option<&Path>, exe: &Path) -> Result<Installed, String> {
         return Err("this copy belongs to your package manager".to_owned());
     }
     if has("AppTranslocation") {
-        return Err("move rigcord to Applications first; macOS runs it from a temporary place".to_owned());
+        return Err("move FetchCord to Applications first; macOS runs it from a temporary place".to_owned());
     }
     let bundle = exe.ancestors().find(|path| path.extension().is_some_and(|e| e == "app") && path.join("Contents/MacOS") == exe.parent().unwrap_or(path));
     Ok(match bundle {
@@ -84,9 +84,9 @@ fn asset(kind: Kind, version: &str) -> String {
         _ => ("unknown-linux-gnu", "tar.gz"),
     };
     match kind {
-        Kind::AppImage => format!("rigcord-v{version}-{arch}.AppImage"),
-        Kind::Bundle => format!("rigcord-v{version}-{arch}-{system}.dmg"),
-        Kind::Archive => format!("rigcord-v{version}-{arch}-{system}.{archive}"),
+        Kind::AppImage => format!("fetchcord-v{version}-{arch}.AppImage"),
+        Kind::Bundle => format!("fetchcord-v{version}-{arch}-{system}.dmg"),
+        Kind::Archive => format!("fetchcord-v{version}-{arch}-{system}.{archive}"),
     }
 }
 
@@ -96,7 +96,7 @@ fn download(url: &str, limit: u64) -> Result<Vec<u8>, String> {
         // GitHub hands release files out from a second address.
         .redirects(3)
         .https_only(true)
-        .user_agent(concat!("rigcord/", env!("CARGO_PKG_VERSION")))
+        .user_agent(concat!("fetchcord/", env!("CARGO_PKG_VERSION")))
         .build();
     let response = agent.get(url).call().map_err(|e| match e {
         ureq::Error::Status(code, _) => format!("{url} answered {code}"),
@@ -151,7 +151,7 @@ pub fn install(installed: &Installed, release: &Release) -> Result<(), String> {
     // Left over from an update that was interrupted.
     let _ = std::fs::remove_dir_all(&stage);
     // Finding out that we may not write here comes before any download.
-    std::fs::create_dir(&stage).map_err(|e| format!("rigcord may not change files in {}: {e}", folder.display()))?;
+    std::fs::create_dir(&stage).map_err(|e| format!("FetchCord may not change files in {}: {e}", folder.display()))?;
     let done = install_from(installed, release, &stage);
     let _ = std::fs::remove_dir_all(&stage);
     done
@@ -177,13 +177,13 @@ fn install_from(installed: &Installed, release: &Release, stage: &Path) -> Resul
             swap(&[(file, installed.path.clone())], stage)
         }
         Kind::Bundle => {
-            let (mount, app) = (stage.join("image"), stage.join("rigcord.app"));
+            let (mount, app) = (stage.join("image"), stage.join("fetchcord.app"));
             std::fs::create_dir(&mount).map_err(|e| e.to_string())?;
             must(Command::new("/usr/bin/hdiutil").args(["attach", "-nobrowse", "-readonly", "-noautoopen", "-mountpoint"]).arg(&mount).arg(&file))?;
-            let copied = must(Command::new("/usr/bin/ditto").arg(mount.join("rigcord.app")).arg(&app));
+            let copied = must(Command::new("/usr/bin/ditto").arg(mount.join("fetchcord.app")).arg(&app));
             let _ = must(Command::new("/usr/bin/hdiutil").args(["detach", "-force"]).arg(&mount));
             copied?;
-            starts(&app.join("Contents/MacOS/rigcord"), version)?;
+            starts(&app.join("Contents/MacOS/fetchcord"), version)?;
             swap(&[(app, installed.path.clone())], stage)
         }
         Kind::Archive => {
@@ -194,13 +194,13 @@ fn install_from(installed: &Installed, release: &Release, stage: &Path) -> Resul
             };
             must(quiet(&tar).arg("-xf").arg(&file).arg("-C").arg(stage))?;
             let inside = stage.join(name.trim_end_matches(".tar.gz").trim_end_matches(".zip"));
-            let program = format!("rigcord{}", std::env::consts::EXE_SUFFIX);
+            let program = format!("fetchcord{}", std::env::consts::EXE_SUFFIX);
             starts(&inside.join(&program), version)?;
             let mut moves = Vec::new();
             if cfg!(windows) {
                 // Two programs sit side by side; both move on together.
                 let folder = installed.path.parent().ok_or("this copy is not in a folder")?;
-                for program in ["rigcord.exe", "rigcord-app.exe"] {
+                for program in ["fetchcord.exe", "fetchcord-app.exe"] {
                     if folder.join(program).exists() {
                         moves.push((inside.join(program), folder.join(program)));
                     }
@@ -229,7 +229,7 @@ fn executable(_file: &Path) -> Result<(), String> {
 fn starts(program: &Path, version: &str) -> Result<(), String> {
     let said = must(quiet(program).arg("--version").env_remove("APPIMAGE").env_remove("APPDIR"))
         .map_err(|e| format!("the new version does not start here: {e}"))?;
-    if said.trim() == format!("rigcord {version}") {
+    if said.trim() == format!("fetchcord {version}") {
         Ok(())
     } else {
         Err(format!("the new version calls itself `{}`", said.trim()))
@@ -281,7 +281,7 @@ pub fn tidy() {
     let Ok(installed) = installed() else { return };
     discard(&aside(&installed.path));
     if cfg!(windows) {
-        for program in ["rigcord.exe", "rigcord-app.exe"] {
+        for program in ["fetchcord.exe", "fetchcord-app.exe"] {
             discard(&aside(&installed.path.with_file_name(program)));
         }
     }
@@ -340,14 +340,14 @@ mod tests {
     #[test]
     fn only_copies_downloaded_by_hand_replace_themselves() {
         let kind = |exe: &str| classify(None, Path::new(exe)).map(|found| found.kind);
-        assert_eq!(classify(Some(Path::new("/home/a/rigcord.AppImage")), Path::new("/tmp/.mount/usr/bin/rigcord")),
-            Ok(Installed { kind: Kind::AppImage, path: "/home/a/rigcord.AppImage".into() }));
-        assert_eq!(classify(None, Path::new("/Applications/rigcord.app/Contents/MacOS/rigcord")),
-            Ok(Installed { kind: Kind::Bundle, path: "/Applications/rigcord.app".into() }));
-        assert_eq!(kind("/home/a/rigcord/rigcord"), Ok(Kind::Archive));
-        for theirs in ["/usr/bin/rigcord", "/home/a/.cargo/bin/rigcord", "/home/a/src/target/debug/rigcord", "/nix/store/x/bin/rigcord",
-            "/c/Users/a/AppData/Local/Microsoft/WinGet/Packages/x/rigcord.exe",
-            "/private/var/folders/x/AppTranslocation/y/d/rigcord.app/Contents/MacOS/rigcord"] {
+        assert_eq!(classify(Some(Path::new("/home/a/fetchcord.AppImage")), Path::new("/tmp/.mount/usr/bin/fetchcord")),
+            Ok(Installed { kind: Kind::AppImage, path: "/home/a/fetchcord.AppImage".into() }));
+        assert_eq!(classify(None, Path::new("/Applications/fetchcord.app/Contents/MacOS/fetchcord")),
+            Ok(Installed { kind: Kind::Bundle, path: "/Applications/fetchcord.app".into() }));
+        assert_eq!(kind("/home/a/fetchcord/fetchcord"), Ok(Kind::Archive));
+        for theirs in ["/usr/bin/fetchcord", "/home/a/.cargo/bin/fetchcord", "/home/a/src/target/debug/fetchcord", "/nix/store/x/bin/fetchcord",
+            "/c/Users/a/AppData/Local/Microsoft/WinGet/Packages/x/fetchcord.exe",
+            "/private/var/folders/x/AppTranslocation/y/d/fetchcord.app/Contents/MacOS/fetchcord"] {
             assert!(kind(theirs).is_err(), "{theirs}");
         }
     }
@@ -355,17 +355,17 @@ mod tests {
     #[test]
     fn finds_the_checksum_of_exactly_one_file() {
         let (a, b) = ("a".repeat(64), "B".repeat(64));
-        let sums = format!("{a}  rigcord-v1.0.0.zip\n{b} *rigcord-v1.0.0.dmg\nnonsense  rigcord-v1.0.0.txt\n");
-        assert_eq!(checksum(&sums, "rigcord-v1.0.0.zip"), Some(a));
-        assert_eq!(checksum(&sums, "rigcord-v1.0.0.dmg"), Some("b".repeat(64)));
-        assert_eq!(checksum(&sums, "rigcord-v1.0.0.txt"), None);
+        let sums = format!("{a}  fetchcord-v1.0.0.zip\n{b} *fetchcord-v1.0.0.dmg\nnonsense  fetchcord-v1.0.0.txt\n");
+        assert_eq!(checksum(&sums, "fetchcord-v1.0.0.zip"), Some(a));
+        assert_eq!(checksum(&sums, "fetchcord-v1.0.0.dmg"), Some("b".repeat(64)));
+        assert_eq!(checksum(&sums, "fetchcord-v1.0.0.txt"), None);
         assert_eq!(checksum(&sums, "v1.0.0.zip"), None);
         assert_eq!(sha256(b"abc"), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
     }
 
     #[test]
     fn swapping_replaces_everything_or_nothing() {
-        let dir = std::env::temp_dir().join(format!("rigcord-swap-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("fetchcord-swap-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let stage = dir.join(STAGE);
         std::fs::create_dir_all(&stage).unwrap();

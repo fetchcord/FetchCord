@@ -28,7 +28,7 @@ pub fn fetch(base: &str) -> Result<Database, String> {
         .timeout(TIMEOUT)
         // A database is fetched from where the user pointed, and nowhere else.
         .redirects(0)
-        .user_agent(concat!("rigcord/", env!("CARGO_PKG_VERSION")))
+        .user_agent(concat!("fetchcord/", env!("CARGO_PKG_VERSION")))
         .build();
     let response = agent.get(&url).call().map_err(|e| match e {
         ureq::Error::Status(code, _) => format!("{url} answered {code}"),
@@ -47,9 +47,9 @@ pub fn fetch(base: &str) -> Result<Database, String> {
 }
 
 /// Where releases are published, for people to open.
-pub const RELEASES: &str = "https://github.com/nyannoying1337/rigcord/releases/latest";
+pub const RELEASES: &str = "https://github.com/fetchcord/FetchCord/releases/latest";
 /// The repository this copy came from.
-const REPOSITORY: &str = "nyannoying1337/rigcord";
+const REPOSITORY: &str = "fetchcord/FetchCord";
 
 #[derive(Debug, PartialEq, Clone)]
 pub struct Release {
@@ -63,13 +63,13 @@ pub struct Release {
 ///
 /// Asks the releases page where "latest" points and reads the version out
 /// of that address; nothing is downloaded and nothing about this computer
-/// is sent beyond rigcord's own version.
+/// is sent beyond FetchCord's own version.
 pub fn newer_release() -> Result<Option<Release>, String> {
     let agent = ureq::AgentBuilder::new()
         .timeout(TIMEOUT)
         .redirects(0)
         .https_only(true)
-        .user_agent(concat!("rigcord/", env!("CARGO_PKG_VERSION")))
+        .user_agent(concat!("fetchcord/", env!("CARGO_PKG_VERSION")))
         .build();
     let release = follow(REPOSITORY, |address| {
         let response = agent.get(address).call().map_err(|e| match e {

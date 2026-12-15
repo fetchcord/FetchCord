@@ -25,21 +25,21 @@ const EMBEDDED_INDEX: &str = include_str!(concat!(env!("OUT_DIR"), "/index.json"
 const RETRY: Duration = Duration::from_secs(15);
 
 const USAGE: &str = "\
-rigcord - show your system information as Discord Rich Presence
+FetchCord - show your system information as Discord Rich Presence
 
 usage:
-  rigcord              run until stopped (Ctrl+C)
-  rigcord app          run in the background and open the settings page;
-                       started again, it reopens the page of the running copy
-  rigcord --dry-run    print what would be sent to Discord, then exit
-  rigcord report       show what was detected and which icons matched
-  rigcord doctor       check everything rigcord depends on, and say what is wrong
-  rigcord update       install the newest release now
-  rigcord ui           open the settings page in your browser
-  rigcord init         write a default config file
-  rigcord autostart enable     start rigcord whenever you log in
-  rigcord autostart disable    stop doing that
-  rigcord autostart status     say whether it is enabled
+  fetchcord              run until stopped (Ctrl+C)
+  fetchcord app          run in the background and open the settings page;
+                         started again, it reopens the page of the running copy
+  fetchcord --dry-run    print what would be sent to Discord, then exit
+  fetchcord report       show what was detected and which icons matched
+  fetchcord doctor       check everything FetchCord depends on, and say what is wrong
+  fetchcord update       install the newest release now
+  fetchcord ui           open the settings page in your browser
+  fetchcord init         write a default config file
+  fetchcord autostart enable     start FetchCord whenever you log in
+  fetchcord autostart disable    stop doing that
+  fetchcord autostart status     say whether it is enabled
 
 options:
   --config FILE    use this config file
@@ -66,7 +66,7 @@ fn main() -> ExitCode {
 /// Windows program, a macOS application bundle, or an AppImage.
 fn started_as_app() -> bool {
     let Ok(exe) = std::env::current_exe() else { return false };
-    let named_app = exe.file_stem().is_some_and(|stem| stem == "rigcord-app");
+    let named_app = exe.file_stem().is_some_and(|stem| stem == "fetchcord-app");
     let in_bundle = cfg!(target_os = "macos") && exe.to_string_lossy().contains(".app/Contents/MacOS/");
     named_app || in_bundle || std::env::var_os("APPIMAGE").is_some() || owns_console()
 }
@@ -105,11 +105,11 @@ fn run(mut args: Vec<String>) -> Result<(), String> {
 
     match args.iter().map(String::as_str).collect::<Vec<_>>()[..] {
         ["--version"] => {
-            println!("rigcord {}", env!("CARGO_PKG_VERSION"));
+            println!("fetchcord {}", env!("CARGO_PKG_VERSION"));
             Ok(())
         }
         ["init"] => init(config_path),
-        ["autostart", "enable"] => {
+        ["autostart", "enable"] | ["--install-startup"] => {
             // Refuse to install a login item that would fail on every login.
             Config::load(config_path.clone())?;
             let launch = autostart::Launch::current(config_path.as_deref(), started_as_app())?;
@@ -119,8 +119,8 @@ fn run(mut args: Vec<String>) -> Result<(), String> {
             }
             Ok(())
         }
-        ["autostart", "disable"] => autostart::disable().map(|said| println!("{said}")),
-        ["autostart", "status"] => autostart::status().map(|said| println!("{said}")),
+        ["autostart", "disable"] | ["--uninstall-startup"] => autostart::disable().map(|said| println!("{said}")),
+        ["autostart", "status"] | ["--startup-status"] => autostart::status().map(|said| println!("{said}")),
         ["ui"] => {
             let path = config_path
                 .or_else(config::default_path)
@@ -145,7 +145,7 @@ fn run(mut args: Vec<String>) -> Result<(), String> {
                 if open {
                     ui::open_browser(&url);
                 }
-                println!("rigcord is already running: {url}");
+                println!("FetchCord is already running: {url}");
                 return Ok(());
             }
             let database = load_database(db_path.as_deref())?;
@@ -157,7 +157,7 @@ fn run(mut args: Vec<String>) -> Result<(), String> {
                 Config { cycles: Vec::new(), ..Config::default() }
             });
             let (presence_path, may_update) = (path.clone(), db_path.is_none());
-            println!("rigcord is running in the background; use its tray icon to open the settings or quit");
+            println!("FetchCord is running in the background; use its tray icon to open the settings or quit");
             hide_console();
             upgrade::tidy();
             std::thread::spawn(move || run_presence(config, Some(presence_path), for_presence, may_update));
@@ -187,20 +187,20 @@ fn run(mut args: Vec<String>) -> Result<(), String> {
                 std::thread::park();
             }
         }
-        ["report"] => {
+        ["report"] | ["--report-hardware"] => {
             let config = Config::load(config_path)?;
             report(&config, &load_database(db_path.as_deref())?);
             Ok(())
         }
         ["update"] => {
             let Some(release) = update::newer_release()? else {
-                println!("rigcord {} is the newest version", env!("CARGO_PKG_VERSION"));
+                println!("FetchCord {} is the newest version", env!("CARGO_PKG_VERSION"));
                 return Ok(());
             };
             let version = release.version.clone();
             let by_hand = |why| format!("{why}\nVersion {version} is at {}", update::RELEASES);
             let installed = upgrade::installed().map_err(by_hand)?;
-            println!("installing rigcord {version}");
+            println!("installing FetchCord {version}");
             upgrade::install(&installed, &release).map_err(by_hand)?;
             println!("done; a copy that is already running keeps its version until it is started again");
             Ok(())
@@ -300,7 +300,7 @@ fn report(config: &Config, database: &Database) {
     }
 
     if !missing.is_empty() {
-        println!("\nNot in the database yet. To add one, run this in the rigcord repository");
+        println!("\nNot in the database yet. To add one, run this in the FetchCord repository");
         println!("(use the general name, not your exact model), then add an icon:");
         for (category, value) in missing {
             println!("  cargo run -p db --bin dbc -- new {category} \"{value}\"");
@@ -343,6 +343,7 @@ fn run_presence(
     let mut connection: Option<(String, rpc::Client)> = None;
     let mut waiting_for_discord = false;
     let mut paused_for_game = false;
+    let mut paused_for_process: Option<String> = None;
     let mut shown_notes: Vec<String> = Vec::new();
     let mut config_error = String::new();
 
@@ -372,6 +373,23 @@ fn run_presence(
         let source = (may_update && config.update_database).then_some(config.icon_base());
         if let Some(newer) = updater.poll(source, Instant::now()) {
             database = newer;
+        }
+        if !config.pause_when.is_empty() {
+            let running = games::running_processes();
+            if let Some(name) = games::matching_process(&config.pause_when, &running) {
+                // Dropping the connection clears the presence, leaving the
+                // profile to the program the user named.
+                connection = None;
+                if paused_for_process.as_deref() != Some(name) {
+                    eprintln!("Pausing: {name} is running.");
+                    paused_for_process = Some(name.to_owned());
+                }
+                sleep(RETRY);
+                continue;
+            }
+        }
+        if let Some(name) = paused_for_process.take() {
+            eprintln!("{name} closed, resuming.");
         }
         // Re-probe once per rotation: memory, battery and disk move.
         let plan = presence::plan(&config, &snapshot(&config, false), &database);

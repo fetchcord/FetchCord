@@ -1,4 +1,4 @@
-//! Is a game running? Used to step aside so the game, not rigcord, is what
+//! Is a game running? Used to step aside so the game, not FetchCord, is what
 //! a Discord profile shows.
 //!
 //! Only games started through Steam are recognised: Steam marks them in a
@@ -41,6 +41,51 @@ pub fn running() -> bool {
 /// Whether this system can tell at all.
 pub const DETECTED_HERE: bool = cfg!(any(target_os = "linux", windows));
 
+/// Names of all processes running right now.
+pub fn running_processes() -> Vec<String> {
+    use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System};
+    let Ok(mut system) = System::new() else { return Vec::new() };
+    system.refresh_processes_specifics(
+        ProcessesToUpdate::All,
+        true,
+        ProcessRefreshKind::nothing().without_tasks(),
+    );
+    system
+        .processes()
+        .values()
+        .filter_map(|process| process.name().to_str())
+        .map(str::to_owned)
+        .collect()
+}
+
+/// The first configured program that is running, matched by process name.
+///
+/// Matching ignores case and an optional `.exe` suffix on either side, so
+/// `steam` and `steam.exe` match a process named either way.
+pub fn matching_process<'a>(configured: &'a [String], running: &[String]) -> Option<&'a str> {
+    configured.iter().find_map(|entry| {
+        let wanted = entry.trim();
+        if wanted.is_empty() {
+            return None;
+        }
+        let key = without_exe(wanted);
+        let found = running.iter().any(|name| {
+            let name = name.trim();
+            !name.is_empty() && without_exe(name).eq_ignore_ascii_case(key)
+        });
+        found.then_some(wanted)
+    })
+}
+
+fn without_exe(name: &str) -> &str {
+    let bytes = name.as_bytes();
+    if bytes.len() >= 4 && bytes[bytes.len() - 4..].eq_ignore_ascii_case(b".exe") {
+        name.get(..name.len() - 4).unwrap_or(name)
+    } else {
+        name
+    }
+}
+
 /// A process command line (arguments separated by NUL) of Steam's game wrapper.
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 fn launched_by_steam(cmdline: &[u8]) -> bool {
@@ -75,5 +120,34 @@ mod tests {
         assert!(running_app("\r\nHKEY_CURRENT_USER\\Software\\Valve\\Steam\r\n    RunningAppID    REG_DWORD    0x23a\r\n"));
         assert!(!running_app("\r\nHKEY_CURRENT_USER\\Software\\Valve\\Steam\r\n    RunningAppID    REG_DWORD    0x0\r\n"));
         assert!(!running_app("ERROR: The system was unable to find the specified registry key or value."));
+    }
+
+    fn names(list: &[&str]) -> Vec<String> {
+        list.iter().map(|name| (*name).to_owned()).collect()
+    }
+
+    #[test]
+    fn pause_process_names_match_case_insensitively_with_optional_exe() {
+        let configured = names(&["steam", "Steam.exe", "spotify"]);
+        for running in [
+            names(&["steam"]),
+            names(&["STEAM.EXE"]),
+            names(&["steam.exe", "explorer.exe"]),
+        ] {
+            assert_eq!(matching_process(&configured, &running), Some("steam"));
+        }
+        assert_eq!(matching_process(&names(&["Steam.exe"]), &names(&["steam"])), Some("Steam.exe"));
+        assert_eq!(matching_process(&names(&["steam.exe"]), &names(&["STEAM.EXE"])), Some("steam.exe"));
+        assert_eq!(matching_process(&names(&["spotify"]), &names(&["steam.exe"])), None);
+        assert_eq!(matching_process(&names(&[" steam "]), &names(&["steam"])), Some("steam"));
+    }
+
+    #[test]
+    fn pause_process_matching_handles_empty_config_and_names() {
+        assert_eq!(matching_process(&[], &names(&["steam"])), None);
+        assert_eq!(matching_process(&names(&["steam"]), &[]), None);
+        assert_eq!(matching_process(&names(&["", "  "]), &names(&["", "steam"])), None);
+        assert_eq!(matching_process(&names(&[""]), &names(&[""])), None);
+        assert_eq!(matching_process(&names(&["steam"]), &names(&[""])), None);
     }
 }

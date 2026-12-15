@@ -1,4 +1,4 @@
-//! `rigcord doctor`: go through everything that has to work and say which
+//! `fetchcord doctor`: go through everything that has to work and say which
 //! part does not, and what to do about it.
 //!
 //! The output is meant to be pasted into a bug report, so it names no
@@ -60,7 +60,7 @@ pub fn run(
     let system = format!("{} {}", std::env::consts::OS, std::env::consts::ARCH);
     let version = env!("CARGO_PKG_VERSION");
     match update::newer_release() {
-        Ok(Some(newer)) => report.say(Note, "version", &format!("{version} on {system}; {} is out: run `rigcord update`, or see {}", newer.version, update::RELEASES)),
+        Ok(Some(newer)) => report.say(Note, "version", &format!("{version} on {system}; {} is out: run `fetchcord update`, or see {}", newer.version, update::RELEASES)),
         Ok(None) => report.say(Fine, "version", &format!("{version} on {system}")),
         Err(e) => report.say(Note, "version", &format!("{version} on {system}; could not look for a newer one: {e}")),
     }
@@ -83,7 +83,7 @@ pub fn run(
 
     match path.and_then(ui::running_instance) {
         Some(_) => report.say(Fine, "background", "the background app is running"),
-        None => report.say(Note, "background", "the background app is not running; `rigcord app` starts it"),
+        None => report.say(Note, "background", "the background app is not running; `fetchcord app` starts it"),
     }
     match autostart::status() {
         Ok(status) => report.say(Fine, "login", &format!("start at login is {status}")),
@@ -118,7 +118,7 @@ pub fn run(
     }
 
     match rpc::Client::connect(config.client_id()) {
-        Ok(_) => report.say(Fine, "discord", "running, and it accepts rigcord"),
+        Ok(_) => report.say(Fine, "discord", "running, and it accepts FetchCord"),
         Err(rpc::Error::NotRunning) => report.say(
             Problem,
             "discord",
