@@ -92,6 +92,25 @@ begin
   Sleep(500);
 end;
 
+{ Windows' own folder window. The arrows in Inno Setup's folder tree cannot be
+  seen with some Windows themes. }
+procedure BrowseClick(Sender: TObject);
+var
+  Folder: String;
+begin
+  Folder := WizardForm.DirEdit.Text;
+  if BrowseForFolder(SetupMessage(msgWizardSelectDir), Folder, True) then begin
+    if CompareText(ExtractFileName(Folder), 'FetchCord') <> 0 then
+      Folder := AddBackslash(Folder) + 'FetchCord';
+    WizardForm.DirEdit.Text := Folder;
+  end;
+end;
+
+procedure InitializeWizard;
+begin
+  WizardForm.DirBrowseButton.OnClick := @BrowseClick;
+end;
+
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 begin
   StopRunningCopies;
