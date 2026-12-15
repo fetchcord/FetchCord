@@ -1,8 +1,8 @@
 [Desktop Entry]
 Type=Application
-Name=rigcord
+Name=FetchCord
 Comment=Show your system information as Discord Rich Presence
-Exec=rigcord
-Icon=rigcord
+Exec=fetchcord
+Icon=fetchcord
 Categories=Utility;
 Terminal=false

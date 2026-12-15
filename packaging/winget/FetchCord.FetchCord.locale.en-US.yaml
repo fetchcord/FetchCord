@@ -1,13 +1,13 @@
-PackageIdentifier: nyannoying1337.rigcord
-PackageVersion: 0.5.1
+PackageIdentifier: FetchCord.FetchCord
+PackageVersion: 4.0.0
 PackageLocale: en-US
-Publisher: nyannoying1337
-PublisherUrl: https://github.com/nyannoying1337
-PackageName: rigcord
-PackageUrl: https://github.com/nyannoying1337/rigcord
+Publisher: FetchCord
+PublisherUrl: https://github.com/fetchcord
+PackageName: FetchCord
+PackageUrl: https://github.com/fetchcord/FetchCord
 License: MIT
-LicenseUrl: https://github.com/nyannoying1337/rigcord/blob/main/LICENSE
-PrivacyUrl: https://github.com/nyannoying1337/rigcord/blob/main/PRIVACY.md
+LicenseUrl: https://github.com/fetchcord/FetchCord/blob/master/LICENSE
+PrivacyUrl: https://github.com/fetchcord/FetchCord/blob/master/PRIVACY.md
 ShortDescription: Show your system information as Discord Rich Presence
 Description: >-
   Shows distro, CPU, GPU, memory and more on your Discord profile as rotating cards,
@@ -18,6 +18,6 @@ Tags:
 - rich-presence
 - hardware
 - system-information
-ReleaseNotesUrl: https://github.com/nyannoying1337/rigcord/releases/tag/v0.5.1
+ReleaseNotesUrl: https://github.com/fetchcord/FetchCord/releases/tag/v4.0.0
 ManifestType: defaultLocale
 ManifestVersion: 1.6.0
