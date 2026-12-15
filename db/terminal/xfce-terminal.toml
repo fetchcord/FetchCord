@@ -1,4 +1,4 @@
 name = "Xfce Terminal"
-match = ['\bxfce4-terminal\b', '\bxfce4? terminal\b']
+match = ['\bxfce4-terminal\b', '\bxfce4? terminal\b', '\bxfce4\b']
 icon = "xfce.png"
 app_id = "1207401167634698331"

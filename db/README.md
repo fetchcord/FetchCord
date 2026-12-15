@@ -28,3 +28,5 @@ cargo run -p db --bin dbc -- match os "CachyOS Linux"
 | `app_id` | no | Legacy Discord application inherited from the original FetchCord. Do not use for new entries. |
 
 When several entries match, the highest `priority` wins, then the longest matched text, so file order never matters.
+
+The original FetchCord tables' generic fallback ids (whose only pattern is `unknown`) and its bare `terminal` fallback are intentionally not mirrored here: an unmatched value should simply have no entry.

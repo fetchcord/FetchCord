@@ -1,0 +1,2 @@
+name = "AMD + Intel"
+match = ['\bamdintel\b', '\bintelamd\b']

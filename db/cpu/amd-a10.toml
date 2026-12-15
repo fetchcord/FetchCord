@@ -1,4 +1,4 @@
 name = "AMD A10"
-match = ['\ba10-\d', '\ba10\b.*\bapu\b']
+match = ['\ba10-\d', '\ba10\b.*\bapu\b', '\bapu\b.*\ba10\b']
 icon = "amd.png"
 app_id = "820726638635122740"

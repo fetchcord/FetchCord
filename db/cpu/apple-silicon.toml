@@ -1,4 +1,4 @@
 name = "Apple Silicon"
-match = ['\bapple m\d']
+match = ['\bapple m\d', '\bm[1-5]\b']
 icon = "apple.png"
 app_id = "1490489143522758866"

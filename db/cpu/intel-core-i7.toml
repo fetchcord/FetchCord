@@ -1,4 +1,4 @@
 name = "Intel Core i7"
-match = ['core.*\bi7\b', '\bi7-\d']
+match = ['core.*\bi7\b', '\bi7-\d', '\bintel\b.*\bi7\b']
 icon = "intel.png"
 app_id = "741100300219187335"

@@ -1,4 +1,4 @@
 name = "Acer"
-match = ['\bacer\b', '\baspire\b']
+match = ['\bacer\b', '\baspire\b', '\bkbl\b.*metapod_kl\b', '\bdl\b.*tulip_da\b']
 icon = "acer.png"
 app_id = "744326890512318544"

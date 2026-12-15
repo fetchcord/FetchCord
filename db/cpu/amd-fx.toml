@@ -1,4 +1,4 @@
 name = "AMD FX"
-match = ['\bfx-\d', '\bfx\b.*\bapu\b']
+match = ['\bfx-\d', '\bfx\b.*\bapu\b', '\bapu\b.*\bfx\b']
 icon = "amd.png"
 app_id = "820739431711113226"

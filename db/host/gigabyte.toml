@@ -1,3 +1,3 @@
 name = "Gigabyte"
-match = ['\bgigabyte\b']
+match = ['\bgigabyte\b', '\bz370xp sli\b', '\bz390 gaming x\b', '\bh310m a 2\.0\b']
 app_id = "746447043190456561"

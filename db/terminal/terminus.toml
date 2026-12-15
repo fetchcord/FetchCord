@@ -1,3 +1,3 @@
 name = "Terminus"
-match = ['\bterminus\b', '\bio\.elementary\.terminal\b']
+match = ['\bterminus\b', '\bio\.elementary\.terminal\b', '\bio\.elementary\.t']
 app_id = "878027718132899901"
