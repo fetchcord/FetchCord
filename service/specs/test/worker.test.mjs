@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import worker, { pass, holder, sideBySide } from "../src/worker.js";
-import { answer, pick, collect, deliver } from "../src/live.js";
+import { answer, pick, collect, deliver, awake, Live } from "../src/live.js";
 import { COMMANDS } from "../src/commands.js";
 import { database } from "./d1.mjs";
 
@@ -203,6 +203,39 @@ test("a comparison survives odd input from a computer", () => {
   assert.deepEqual(empty, { type: 10, content: "### Computer\n<@1>" });
   assert.ok(full.content.length < 1900);   // Discord allows 4000 for both together
   assert.equal(full.content.match(/^#/gm).length, 1);
+});
+
+test("a comparison asks the next computer when the first stays silent", async () => {
+  const pending = new Map(), asked = [];
+  const computer = (name, since, reply, main = false) => ({ name, main, since, send(text) {
+    asked.push(name);
+    if (reply === "broken") throw new Error("closed");
+    if (reply) deliver(pending, JSON.stringify({ card: { id: JSON.parse(text).want.id, title: name } }));
+  } });
+  const title = async (...list) => { asked.length = 0; return (await collect(list, pending, 20)).card?.title; };
+  // The Mac connected last, but is asleep.
+  assert.equal(await title(computer("Desktop", 1, true), computer("Mac", 2, false)), "Desktop");
+  assert.deepEqual(asked, ["Mac", "Desktop"]);
+  assert.equal(await title(computer("Desktop", 1, true), computer("Mac", 2, "broken")), "Desktop");
+  // The default answers alone; the others are not bothered.
+  assert.equal(await title(computer("Desktop", 1, true, true), computer("Mac", 2, true)), "Desktop");
+  assert.deepEqual(asked, ["Desktop"]);
+  assert.deepEqual(await collect([computer("a", 1, false), computer("b", 2, false)], pending, 5), { silent: true });
+  assert.deepEqual(await collect([], pending, 5), { offline: true });
+  assert.equal(pending.size, 0);
+});
+
+test("a computer that has gone quiet is not asked", async () => {
+  assert.ok(awake(null, 1_000_000, 1_090_000), "just connected, no hello yet");
+  assert.ok(awake(1_000_000, 5, 1_040_000));
+  assert.ok(!awake(1_000_000, 5, 1_120_000));
+
+  globalThis.WebSocketRequestResponsePair = class {};
+  const now = Date.now(), socket = (name, since, heard) => ({ heard, deserializeAttachment: () => ({ name, main: false, since }) });
+  const sockets = [socket("Desktop", now - 9e6, new Date(now - 20_000)), socket("Mac", now - 8e6, new Date(now - 7e6)), socket("New", now - 5, null)];
+  const live = new Live({ setWebSocketAutoResponse() {}, getWebSockets: () => sockets, getWebSocketAutoResponseTimestamp: s => s.heard });
+  assert.deepEqual((await (await live.fetch(new Request("https://live/names"))).json()).names, ["Desktop", "New"]);
+  assert.equal(live.connections().length, 3);
 });
 
 test("which computer answers", () => {

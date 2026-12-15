@@ -15,7 +15,7 @@ Join the community on [Discord](https://discord.gg/P4h9kdV).
 
 Linux is where it is developed and used daily. On macOS the background app, linking and `/specs` have been tried by hand on an Apple silicon MacBook. Windows builds pass the automated tests on every change, but the newest features have had little use there yet.
 
-FetchCord 4 keeps the hosted Discord application id, published icon database address and `/specs` relay that rigcord used, so existing installs keep working without re-linking or reconfiguring. Releasing, updating and the database formats are otherwise unchanged.
+FetchCord 4 keeps the hosted Discord application id, published icon database address and `/specs` relay that rigcord used, so both work side by side. Its settings live in a folder of their own (`fetchcord`): coming from rigcord, set up your cards, start at login and the `/specs` link once more. Releasing, updating and the database formats are otherwise unchanged.
 
 ## Installing
 

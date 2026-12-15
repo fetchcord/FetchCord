@@ -65,7 +65,15 @@ jobs:
 
       - name: Updates itself
         shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
+          # Releases before 4.0.0 are the Python version, which has no
+          # programs to update to.
+          latest="$(gh release view --repo fetchcord/FetchCord --json tagName --jq .tagName)"
+          case "$latest" in
+            v[0-3].*) echo "::notice::not tested: the latest release is $latest"; exit 0 ;;
+          esac
           # A copy that claims to be older has to replace itself with the
           # latest release, outside the build directory.
           cp crates/cli/Cargo.toml Cargo.lock "$RUNNER_TEMP/"

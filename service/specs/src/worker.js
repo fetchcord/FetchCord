@@ -278,8 +278,8 @@ async function post(interaction, asker, other, env) {
   const [mine, theirs] = await Promise.all([ask(asker), ask(other)]);
   console.log(`comparison: ${[mine, theirs].filter(got => got.card).length} of 2 cards arrived`);
   const missing = [[asker, mine], [other, theirs]].filter(([, got]) => !got.card).map(([id, got]) => got.offline
-    ? `<@${id}> no longer has FetchCord running.`
-    : `The FetchCord of <@${id}> did not answer. Comparing needs FetchCord 0.4.0 or newer with **Allow comparisons** on.`);
+    ? `<@${id}> no longer has rigcord running.`
+    : `The FetchCord of <@${id}> did not answer. Is that computer awake? Comparing also needs an up-to-date FetchCord with **Allow comparisons** on.`);
   const body = missing.length
     ? { content: missing.join("\n"), components: [], allowed_mentions: { parse: [] } }
     // Discord only takes the newer layout if the older parts are emptied.
