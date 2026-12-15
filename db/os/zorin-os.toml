@@ -1,0 +1,4 @@
+name = "Zorin OS"
+match = ['\bzorin\b']
+icon = "zorin.png"
+app_id = "745689865798156379"

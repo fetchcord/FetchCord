@@ -1,0 +1,4 @@
+name = "Pop!_OS"
+match = ['\bpop!?_os\b']
+icon = "popos.png"
+app_id = "740660055925587978"

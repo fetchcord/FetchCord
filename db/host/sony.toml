@@ -1,0 +1,3 @@
+name = "Sony"
+match = ['\bsony\b', '\bvaio\b']
+icon = "sony.png"

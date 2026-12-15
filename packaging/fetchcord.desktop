@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=FetchCord
+Comment=Show your system information as Discord Rich Presence
+Exec=fetchcord
+Icon=fetchcord
+Categories=Utility;
+Terminal=false

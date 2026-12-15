@@ -1,9 +1,0 @@
-{
-    "laptop": [
-        "(?i)laptop"
-    ],
-    "desktop": [
-        "(?i)desktop"
-    ],
-    "off": "unknown"
-}

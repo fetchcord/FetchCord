@@ -1,0 +1,46 @@
+# Maintainer: nyannoying1337 <17437302+nyannoying1337@users.noreply.github.com>
+pkgname=fetchcord
+pkgver=4.0.0
+pkgrel=1
+pkgdesc="Show your system information as Discord Rich Presence"
+arch=('x86_64' 'aarch64')
+url="https://github.com/fetchcord/FetchCord"
+license=('MIT')
+depends=('gcc-libs')
+makedepends=('cargo')
+optdepends=('fastfetch: fuller hardware detection'
+            'discord: the client fetchcord talks to')
+# The C parts of the TLS library do not link with makepkg's LTO flags.
+options=('!lto')
+source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")
+sha256sums=('0000000000000000000000000000000000000000000000000000000000000000')
+
+prepare() {
+  cd "$pkgname-$pkgver"
+  export RUSTUP_TOOLCHAIN=stable
+  cargo fetch --locked --target "$(rustc -vV | sed -n 's/host: //p')"
+}
+
+build() {
+  cd "$pkgname-$pkgver"
+  export RUSTUP_TOOLCHAIN=stable
+  export CARGO_TARGET_DIR=target
+  cargo build --frozen --release -p fetchcord
+}
+
+check() {
+  cd "$pkgname-$pkgver"
+  export RUSTUP_TOOLCHAIN=stable
+  cargo test --frozen --release -p fetchcord -p probe -p db -p rpc
+}
+
+package() {
+  cd "$pkgname-$pkgver"
+  install -Dm755 target/release/fetchcord "$pkgdir/usr/bin/fetchcord"
+  # The menu entry starts the background app, not the terminal tool.
+  sed 's/^Exec=fetchcord$/Exec=fetchcord app/' packaging/fetchcord.desktop |
+    install -Dm644 /dev/stdin "$pkgdir/usr/share/applications/fetchcord.desktop"
+  install -Dm644 packaging/fetchcord.svg "$pkgdir/usr/share/icons/hicolor/scalable/apps/fetchcord.svg"
+  install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+  install -Dm644 db/icons/NOTICE.md "$pkgdir/usr/share/licenses/$pkgname/NOTICE.md"
+}

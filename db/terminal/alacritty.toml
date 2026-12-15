@@ -1,0 +1,4 @@
+name = "Alacritty"
+match = ['\balacritty\b']
+icon = "alacritty.png"
+app_id = "741291339945345045"

@@ -1,0 +1,4 @@
+name = "Windows 8.1"
+match = ['windows 8\.1']
+icon = "windows-8-1.png"
+app_id = "741952065294827520"

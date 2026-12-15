@@ -1,0 +1,4 @@
+name = "Artix Linux"
+match = ['\bartix']
+icon = "artixlinux.png"
+app_id = "741918141248045107"

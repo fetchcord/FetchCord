@@ -1,0 +1,4 @@
+name = "Parrot OS"
+match = ['\bparrot ?os\b', '\bparrot security\b']
+icon = "parrotsecurity.png"
+app_id = "852597254509297684"

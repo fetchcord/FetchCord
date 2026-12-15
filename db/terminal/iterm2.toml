@@ -1,0 +1,4 @@
+name = "iTerm2"
+match = ['\biterm']
+icon = "iterm2.png"
+app_id = "744950796298354689"

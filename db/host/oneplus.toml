@@ -1,0 +1,3 @@
+name = "OnePlus"
+match = ['\boneplus\b']
+icon = "oneplus.png"

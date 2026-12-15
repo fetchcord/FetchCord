@@ -1,0 +1,425 @@
+[
+ {
+  "type": "OS",
+  "result": {
+   "buildID": "rolling",
+   "codename": "",
+   "id": "cachyos",
+   "idLike": "arch",
+   "name": "CachyOS Linux",
+   "prettyName": "CachyOS",
+   "variant": "",
+   "variantID": "",
+   "version": "rolling",
+   "versionID": ""
+  }
+ },
+ {
+  "type": "Kernel",
+  "result": {
+   "architecture": "x86_64",
+   "name": "Linux",
+   "release": "7.3.8-1-cachyos",
+   "version": "#1 SMP PREEMPT_DYNAMIC Mon, 07 Dec 2026 10:17:12 +0000",
+   "pageSize": 4096
+  }
+ },
+ {
+  "type": "CPU",
+  "result": {
+   "cpu": "13th Gen Intel(R) Core(TM) i5-13600K",
+   "vendor": "GenuineIntel",
+   "packages": 1,
+   "cores": {
+    "physical": 14,
+    "logical": 20,
+    "online": 20
+   },
+   "frequency": {
+    "base": 3500,
+    "max": 5100
+   },
+   "coreTypes": [
+    {
+     "count": 12,
+     "freq": 3500
+    },
+    {
+     "count": 8,
+     "freq": 2600
+    }
+   ],
+   "temperature": null,
+   "march": "x86_64-v3",
+   "numaNodes": 1,
+   "codeName": "Core i5 (Raptor Lake-S)",
+   "technology": "Intel 7"
+  }
+ },
+ {
+  "type": "GPU",
+  "result": [
+   {
+    "index": null,
+    "coreCount": null,
+    "coreUsage": null,
+    "memory": {
+     "dedicated": {
+      "total": null,
+      "used": null
+     },
+     "shared": {
+      "total": null,
+      "used": null
+     },
+     "type": null
+    },
+    "driver": "xe",
+    "name": "Arc B580",
+    "temperature": null,
+    "type": "Discrete",
+    "vendor": "Intel",
+    "platformApi": "DRM (card0)",
+    "frequency": 2850,
+    "deviceId": 768,
+    "pcieSpeed": null
+   }
+  ]
+ },
+ {
+  "type": "Memory",
+  "result": {
+   "total": 67083460608,
+   "used": 9524576256
+  }
+ },
+ {
+  "type": "Packages",
+  "result": {
+   "all": 1574,
+   "pacman": 1574
+  }
+ },
+ {
+  "type": "Shell",
+  "result": {
+   "exe": "/usr/bin/zsh",
+   "exeName": "zsh",
+   "exePath": "/usr/bin/zsh",
+   "pid": 1,
+   "ppid": 1,
+   "processName": "zsh",
+   "prettyName": "zsh",
+   "version": "5.9.2",
+   "tty": 0
+  }
+ },
+ {
+  "type": "Terminal",
+  "result": {
+   "processName": "claude",
+   "exe": "/usr/bin/claude",
+   "exeName": "claude",
+   "exePath": "/usr/bin/claude",
+   "pid": 1,
+   "ppid": 1,
+   "prettyName": "claude",
+   "version": "",
+   "tty": ""
+  }
+ },
+ {
+  "type": "DE",
+  "result": {
+   "processName": "plasmashell",
+   "prettyName": "KDE Plasma",
+   "version": "6.8.4"
+  }
+ },
+ {
+  "type": "WM",
+  "result": {
+   "processName": "kwin_wayland_wrapper",
+   "prettyName": "KWin",
+   "protocolName": "Wayland",
+   "pluginName": "",
+   "version": ""
+  }
+ },
+ {
+  "type": "Host",
+  "error": "neither product_family nor product_name is set by O.E.M."
+ },
+ {
+  "type": "Board",
+  "result": {
+   "name": "PRIME B760-PLUS D4",
+   "vendor": "ASUSTeK COMPUTER INC.",
+   "version": "Rev 1.xx",
+   "serial": ""
+  }
+ },
+ {
+  "type": "Chassis",
+  "result": {
+   "type": "Desktop",
+   "vendor": "",
+   "version": "",
+   "serial": ""
+  }
+ },
+ {
+  "type": "Display",
+  "result": [
+   {
+    "id": 825053252,
+    "name": "LG ULTRAGEAR",
+    "primary": false,
+    "output": {
+     "width": 2560,
+     "height": 1440,
+     "refreshRate": 200.0,
+     "drrStatus": null,
+     "dpi": 96
+    },
+    "scaled": {
+     "width": 2560,
+     "height": 1440
+    },
+    "preferred": {
+     "width": 2560,
+     "height": 1440,
+     "refreshRate": 200.0
+    },
+    "physical": {
+     "width": 597,
+     "height": 336
+    },
+    "rotation": 0,
+    "bitDepth": 0,
+    "hdrStatus": "Supported",
+    "type": "External",
+    "manufactureDate": {
+     "year": 2025,
+     "week": 52
+    },
+    "serial": "",
+    "platformApi": "wayland-kde"
+   },
+   {
+    "id": 841830468,
+    "name": "MAG 272Q X24",
+    "primary": true,
+    "output": {
+     "width": 2560,
+     "height": 1440,
+     "refreshRate": 239.97,
+     "drrStatus": null,
+     "dpi": 96
+    },
+    "scaled": {
+     "width": 2560,
+     "height": 1440
+    },
+    "preferred": {
+     "width": 2560,
+     "height": 1440,
+     "refreshRate": 59.951
+    },
+    "physical": {
+     "width": 606,
+     "height": 344
+    },
+    "rotation": 0,
+    "bitDepth": 0,
+    "hdrStatus": "Supported",
+    "type": "External",
+    "manufactureDate": {
+     "year": 2025,
+     "week": 38
+    },
+    "serial": "",
+    "platformApi": "wayland-kde"
+   }
+  ]
+ },
+ {
+  "type": "Battery",
+  "result": []
+ },
+ {
+  "type": "Disk",
+  "result": [
+   {
+    "bytes": {
+     "free": 104916156416,
+     "total": 999665881088
+    },
+    "files": {
+     "total": null,
+     "used": null
+    },
+    "filesystem": "btrfs",
+    "mountpoint": "/",
+    "mountFrom": "/dev/nvme0n1p2",
+    "name": "root",
+    "volumeType": [
+     "Regular"
+    ]
+   },
+   {
+    "bytes": {
+     "free": 104916156416,
+     "total": 999665881088
+    },
+    "files": {
+     "total": null,
+     "used": null
+    },
+    "filesystem": "btrfs",
+    "mountpoint": "/home",
+    "mountFrom": "/dev/nvme0n1p2",
+    "name": "root",
+    "volumeType": [
+     "Subvolume"
+    ]
+   },
+   {
+    "bytes": {
+     "free": 250559463424,
+     "total": 4000784052224
+    },
+    "files": {
+     "total": null,
+     "used": null
+    },
+    "filesystem": "btrfs",
+    "mountpoint": "/mnt/games",
+    "mountFrom": "/dev/sda1",
+    "name": "games",
+    "volumeType": [
+     "Regular"
+    ]
+   },
+   {
+    "bytes": {
+     "free": 104916156416,
+     "total": 999665881088
+    },
+    "files": {
+     "total": null,
+     "used": null
+    },
+    "filesystem": "btrfs",
+    "mountpoint": "/root",
+    "mountFrom": "/dev/nvme0n1p2",
+    "name": "root",
+    "volumeType": [
+     "Subvolume"
+    ]
+   },
+   {
+    "bytes": {
+     "free": 95734767616,
+     "total": 489604247552
+    },
+    "files": {
+     "total": null,
+     "used": null
+    },
+    "filesystem": "ntfs3",
+    "mountpoint": "/mnt/disk1",
+    "mountFrom": "/dev/sda1",
+    "name": "disk1",
+    "volumeType": [
+     "Regular"
+    ]
+   },
+   {
+    "bytes": {
+     "free": 721516642304,
+     "total": 1000185262080
+    },
+    "files": {
+     "total": null,
+     "used": null
+    },
+    "filesystem": "ntfs3",
+    "mountpoint": "/mnt/disk2",
+    "mountFrom": "/dev/sdb1",
+    "name": "disk2",
+    "volumeType": [
+     "Regular"
+    ]
+   },
+   {
+    "bytes": {
+     "free": 104916156416,
+     "total": 999665881088
+    },
+    "files": {
+     "total": null,
+     "used": null
+    },
+    "filesystem": "btrfs",
+    "mountpoint": "/srv",
+    "mountFrom": "/dev/nvme0n1p2",
+    "name": "root",
+    "volumeType": [
+     "Subvolume"
+    ]
+   },
+   {
+    "bytes": {
+     "free": 104916156416,
+     "total": 999665881088
+    },
+    "files": {
+     "total": null,
+     "used": null
+    },
+    "filesystem": "btrfs",
+    "mountpoint": "/var/cache",
+    "mountFrom": "/dev/nvme0n1p2",
+    "name": "root",
+    "volumeType": [
+     "Subvolume"
+    ]
+   },
+   {
+    "bytes": {
+     "free": 104916156416,
+     "total": 999665881088
+    },
+    "files": {
+     "total": null,
+     "used": null
+    },
+    "filesystem": "btrfs",
+    "mountpoint": "/var/log",
+    "mountFrom": "/dev/nvme0n1p2",
+    "name": "root",
+    "volumeType": [
+     "Subvolume"
+    ]
+   },
+   {
+    "bytes": {
+     "free": 104916156416,
+     "total": 999665881088
+    },
+    "files": {
+     "total": null,
+     "used": null
+    },
+    "filesystem": "btrfs",
+    "mountpoint": "/var/tmp",
+    "mountFrom": "/dev/nvme0n1p2",
+    "name": "root",
+    "volumeType": [
+     "Subvolume"
+    ]
+   }
+  ]
+ }
+]

@@ -1,0 +1,3 @@
+name = "RebornOS"
+match = ['\brebornos\b']
+app_id = "852619769551257650"

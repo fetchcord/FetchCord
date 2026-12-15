@@ -1,0 +1,4 @@
+name = "HP"
+match = ['\bhp\b', '\bhewlett[- ]packard\b', '\bj7d10et\b']
+icon = "hp.png"
+app_id = "743971270395297852"

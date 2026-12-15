@@ -1,0 +1,4 @@
+name = "AMD A4"
+match = ['\ba4-\d', '\ba4\b.*\bapu\b', '\bapu\b.*\ba4\b']
+icon = "amd.png"
+app_id = "820717165329645618"

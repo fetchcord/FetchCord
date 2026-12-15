@@ -1,0 +1,4 @@
+name = "NixOS"
+match = ['\bnixos\b']
+icon = "nixos.png"
+app_id = "744644133494325329"

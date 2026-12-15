@@ -1,0 +1,4 @@
+name = "Intel Xeon"
+match = ['\bxeon\b']
+icon = "intel.png"
+app_id = "749011141090607144"

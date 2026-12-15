@@ -1,0 +1,9 @@
+[package]
+name = "rpc"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+description = "Minimal Discord local IPC client for Rich Presence"
+
+[dependencies]
+serde_json = "1"

@@ -1,0 +1,3 @@
+name = "Xfce"
+match = ['\bxfce']
+icon = "xfce.png"

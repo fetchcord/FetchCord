@@ -1,0 +1,3 @@
+name = "Xiaomi"
+match = ['\bxiaomi\b', '\bredmi\b']
+icon = "xiaomi.png"

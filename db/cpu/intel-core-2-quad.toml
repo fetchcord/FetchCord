@@ -1,0 +1,4 @@
+name = "Intel Core 2 Quad"
+match = ['core.*2 quad\b', '\bintel2 quad\b']
+icon = "intel.png"
+app_id = "785615606438166544"

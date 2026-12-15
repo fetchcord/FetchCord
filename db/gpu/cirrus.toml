@@ -1,0 +1,2 @@
+name = "Cirrus"
+match = ['\bcirrus\b']

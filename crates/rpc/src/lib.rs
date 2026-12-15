@@ -1,0 +1,225 @@
+//! Minimal Discord local IPC client: just enough to set a Rich Presence.
+//!
+//! Wire format: every frame is `opcode: u32 LE`, `length: u32 LE`, then
+//! `length` bytes of JSON. The transport is a unix socket on Linux/macOS and
+//! a named pipe on Windows; both are plain byte streams, so std is enough.
+
+use std::fmt;
+use std::io::{self, Read, Write};
+use std::time::Duration;
+
+use serde_json::{json, Value};
+
+const OP_HANDSHAKE: u32 = 0;
+const OP_FRAME: u32 = 1;
+const OP_CLOSE: u32 = 2;
+const OP_PING: u32 = 3;
+const OP_PONG: u32 = 4;
+
+/// Discord never sends anything close to this; it guards against reading a
+/// garbage length from something that is not Discord.
+const MAX_FRAME: u32 = 1 << 20;
+const IO_TIMEOUT: Duration = Duration::from_secs(15);
+
+#[derive(Debug)]
+pub enum Error {
+    /// No Discord IPC endpoint was found (is the desktop client running?).
+    NotRunning,
+    Io(io::Error),
+    /// Discord answered with something that is not valid protocol.
+    Protocol(String),
+    /// Discord rejected the handshake or a command.
+    Discord { code: i64, message: String },
+}
+
+impl fmt::Display for Error {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Error::NotRunning => write!(f, "no Discord IPC endpoint found (is Discord open?)"),
+            Error::Io(e) => write!(f, "io error: {e}"),
+            Error::Protocol(m) => write!(f, "protocol error: {m}"),
+            Error::Discord { code, message } => write!(f, "Discord error {code}: {message}"),
+        }
+    }
+}
+
+impl std::error::Error for Error {}
+
+impl From<io::Error> for Error {
+    fn from(e: io::Error) -> Self {
+        Error::Io(e)
+    }
+}
+
+pub type Result<T> = std::result::Result<T, Error>;
+
+trait Pipe: Read + Write + Send {}
+impl<T: Read + Write + Send> Pipe for T {}
+
+pub struct Client {
+    pipe: Box<dyn Pipe>,
+    nonce: u64,
+}
+
+impl Client {
+    /// Connect to the first Discord client that answers and complete the
+    /// handshake. Returns the READY payload alongside the client.
+    pub fn connect(client_id: &str) -> Result<(Self, Value)> {
+        let mut client = Client { pipe: open_pipe()?, nonce: 0 };
+        client.send(OP_HANDSHAKE, &json!({ "v": 1, "client_id": client_id }))?;
+        let ready = client.recv()?;
+        if ready["evt"] != "READY" {
+            return Err(Error::Protocol(format!("expected READY, got {ready}")));
+        }
+        Ok((client, ready))
+    }
+
+    /// Set the presence. `activity` is a Discord activity object; `None`
+    /// clears the presence. Returns the activity as Discord resolved it.
+    pub fn set_activity(&mut self, activity: Option<&Value>) -> Result<Value> {
+        self.nonce += 1;
+        let nonce = self.nonce.to_string();
+        self.send(
+            OP_FRAME,
+            &json!({
+                "cmd": "SET_ACTIVITY",
+                "args": { "pid": std::process::id(), "activity": activity },
+                "nonce": nonce,
+            }),
+        )?;
+        loop {
+            let reply = self.recv()?;
+            // Skip unrelated dispatches; only our own reply carries the nonce.
+            if reply["nonce"] != nonce.as_str() {
+                continue;
+            }
+            if reply["evt"] == "ERROR" {
+                return Err(discord_error(&reply["data"]));
+            }
+            return Ok(reply["data"].clone());
+        }
+    }
+
+    /// Ask the user, in a popup inside their Discord app, to approve this
+    /// application for `scopes`, added to their own account and not to a
+    /// server. Waits up to `wait` for their answer and returns Discord's
+    /// one-time approval code.
+    pub fn authorize(&mut self, client_id: &str, scopes: &[&str], wait: Duration) -> Result<String> {
+        self.nonce += 1;
+        let nonce = self.nonce.to_string();
+        self.send(
+            OP_FRAME,
+            &json!({ "cmd": "AUTHORIZE", "args": { "client_id": client_id, "scopes": scopes, "integration_type": 1 }, "nonce": nonce }),
+        )?;
+        let deadline = std::time::Instant::now() + wait;
+        loop {
+            let reply = match self.recv() {
+                // Nothing arrived yet: the user is still looking at the popup.
+                Err(Error::Io(e))
+                    if matches!(e.kind(), io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut)
+                        && std::time::Instant::now() < deadline =>
+                {
+                    continue
+                }
+                other => other?,
+            };
+            if reply["nonce"] != nonce.as_str() {
+                continue;
+            }
+            if reply["evt"] == "ERROR" {
+                return Err(discord_error(&reply["data"]));
+            }
+            return reply["data"]["code"]
+                .as_str()
+                .map(str::to_owned)
+                .ok_or_else(|| Error::Protocol("no approval code in the answer".into()));
+        }
+    }
+
+    fn send(&mut self, op: u32, payload: &Value) -> Result<()> {
+        let body = payload.to_string().into_bytes();
+        let mut frame = Vec::with_capacity(8 + body.len());
+        frame.extend_from_slice(&op.to_le_bytes());
+        frame.extend_from_slice(&(body.len() as u32).to_le_bytes());
+        frame.extend_from_slice(&body);
+        self.pipe.write_all(&frame)?;
+        Ok(())
+    }
+
+    fn recv(&mut self) -> Result<Value> {
+        loop {
+            let mut header = [0u8; 8];
+            self.pipe.read_exact(&mut header)?;
+            let op = u32::from_le_bytes(header[..4].try_into().unwrap());
+            let len = u32::from_le_bytes(header[4..].try_into().unwrap());
+            if len > MAX_FRAME {
+                return Err(Error::Protocol(format!("frame of {len} bytes")));
+            }
+            let mut body = vec![0u8; len as usize];
+            self.pipe.read_exact(&mut body)?;
+            let value: Value = serde_json::from_slice(&body)
+                .map_err(|e| Error::Protocol(format!("bad json: {e}")))?;
+            match op {
+                OP_FRAME => return Ok(value),
+                OP_CLOSE => return Err(discord_error(&value)),
+                OP_PING => self.send(OP_PONG, &value)?,
+                OP_PONG => {}
+                other => return Err(Error::Protocol(format!("unknown opcode {other}"))),
+            }
+        }
+    }
+}
+
+fn discord_error(data: &Value) -> Error {
+    Error::Discord {
+        code: data["code"].as_i64().unwrap_or(0),
+        message: data["message"].as_str().unwrap_or("unknown").to_owned(),
+    }
+}
+
+#[cfg(unix)]
+fn open_pipe() -> Result<Box<dyn Pipe>> {
+    use std::os::unix::net::UnixStream;
+    use std::path::PathBuf;
+
+    let mut bases: Vec<PathBuf> = ["XDG_RUNTIME_DIR", "TMPDIR", "TMP", "TEMP"]
+        .iter()
+        .filter_map(std::env::var_os)
+        .map(PathBuf::from)
+        .collect();
+    bases.push(PathBuf::from("/tmp"));
+
+    // Sandboxed installs put the socket in a subdirectory of the runtime dir.
+    const SUBDIRS: [&str; 4] = [
+        "",
+        "app/com.discordapp.Discord",
+        "app/dev.vencord.Vesktop",
+        "snap.discord",
+    ];
+
+    for base in &bases {
+        for sub in SUBDIRS {
+            for i in 0..10 {
+                let path = base.join(sub).join(format!("discord-ipc-{i}"));
+                if let Ok(stream) = UnixStream::connect(&path) {
+                    stream.set_read_timeout(Some(IO_TIMEOUT))?;
+                    stream.set_write_timeout(Some(IO_TIMEOUT))?;
+                    return Ok(Box::new(stream));
+                }
+            }
+        }
+    }
+    Err(Error::NotRunning)
+}
+
+#[cfg(windows)]
+fn open_pipe() -> Result<Box<dyn Pipe>> {
+    let _ = IO_TIMEOUT; // named pipes opened through std have no timeouts
+    for i in 0..10 {
+        let path = format!(r"\\.\pipe\discord-ipc-{i}");
+        if let Ok(file) = std::fs::OpenOptions::new().read(true).write(true).open(path) {
+            return Ok(Box::new(file));
+        }
+    }
+    Err(Error::NotRunning)
+}

@@ -1,0 +1,3 @@
+name = "QEMU"
+match = ['\bqemu\b', '\bqxl\b', '\bbochs\b']
+icon = "qemu.png"

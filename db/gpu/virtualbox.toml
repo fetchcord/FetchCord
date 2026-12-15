@@ -1,0 +1,3 @@
+name = "VirtualBox"
+match = ['\bvirtualbox\b', '\bvbox(s)?vga\b']
+icon = "virtualbox.png"

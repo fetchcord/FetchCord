@@ -1,0 +1,4 @@
+name = "ThinkPad"
+match = ['\bthinkpad\b']
+icon = "thinkpad.png"
+app_id = "744326223412461630"

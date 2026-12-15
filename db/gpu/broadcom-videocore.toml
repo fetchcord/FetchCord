@@ -1,0 +1,3 @@
+name = "Broadcom VideoCore"
+match = ['\bvideocore\b', '\bv3d\b']
+icon = "broadcom.png"

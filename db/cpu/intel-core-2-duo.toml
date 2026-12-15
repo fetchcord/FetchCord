@@ -1,0 +1,4 @@
+name = "Intel Core 2 Duo"
+match = ['core.*2 duo\b', '\bintel2 duo\b']
+icon = "intel.png"
+app_id = "746527640382603375"

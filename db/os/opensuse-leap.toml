@@ -1,0 +1,4 @@
+name = "openSUSE Leap"
+match = ['opensuse[ -]?leap']
+icon = "opensuse.png"
+app_id = "740156532137787433"

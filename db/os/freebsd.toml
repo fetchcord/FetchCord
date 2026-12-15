@@ -1,0 +1,4 @@
+name = "FreeBSD"
+match = ['\bfreebsd\b']
+icon = "freebsd.png"
+app_id = "745054697047457822"

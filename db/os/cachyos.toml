@@ -1,0 +1,3 @@
+name = "CachyOS"
+match = ['\bcachyos\b']
+icon = "cachyos.png"

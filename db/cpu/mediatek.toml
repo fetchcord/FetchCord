@@ -1,0 +1,3 @@
+name = "MediaTek"
+match = ['\bmediatek\b', '\bdimensity\b', '\bhelio\b']
+icon = "mediatek.png"

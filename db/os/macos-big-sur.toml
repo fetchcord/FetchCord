@@ -1,0 +1,4 @@
+name = "macOS Big Sur"
+match = ['\bbig sur\b', '\bmacos 11\b']
+icon = "macos-big-sur.png"
+priority = 1

@@ -1,0 +1,4 @@
+name = "openSUSE Tumbleweed"
+match = ['opensuse[ -]?tumbleweed']
+icon = "opensuse.png"
+app_id = "742180413132505088"

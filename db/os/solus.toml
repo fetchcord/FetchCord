@@ -1,0 +1,4 @@
+name = "Solus"
+match = ['\bsolus\b']
+icon = "solus.png"
+app_id = "745689115944681683"

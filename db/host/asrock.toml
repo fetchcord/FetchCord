@@ -1,0 +1,3 @@
+name = "ASRock"
+match = ['\basrock\b']
+app_id = "811349714946490408"

@@ -1,0 +1,3 @@
+name = "rxvt-unicode"
+match = ['\burxvt\b', '\brxvt-unicode\b']
+app_id = "743246048968835092"

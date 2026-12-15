@@ -1,0 +1,4 @@
+name = "Alienware"
+match = ['\balienware\b']
+icon = "alienware.png"
+app_id = "785620748021792788"

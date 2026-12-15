@@ -1,0 +1,4 @@
+name = "Windows 11"
+match = ['windows 11']
+icon = "windows-11.png"
+app_id = "1057793641525039185"

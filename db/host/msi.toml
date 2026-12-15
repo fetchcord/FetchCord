@@ -1,0 +1,4 @@
+name = "MSI"
+match = ['\bmsi\b', '\bmicro-star\b', '\bms-7c02\b', '\bpe70 6qd\b']
+icon = "msi.png"
+app_id = "787106184783200266"

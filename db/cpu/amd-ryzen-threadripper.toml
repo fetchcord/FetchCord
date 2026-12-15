@@ -1,0 +1,4 @@
+name = "AMD Ryzen Threadripper"
+match = ['threadripper']
+icon = "amd.png"
+app_id = "742075019257184338"

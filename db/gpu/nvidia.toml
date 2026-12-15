@@ -1,0 +1,3 @@
+name = "NVIDIA"
+match = ['\bnvidia\b', '\bgeforce\b']
+icon = "nvidia.png"

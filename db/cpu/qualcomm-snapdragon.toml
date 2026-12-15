@@ -1,0 +1,3 @@
+name = "Qualcomm Snapdragon"
+match = ['\bsnapdragon\b']
+icon = "snapdragon.png"

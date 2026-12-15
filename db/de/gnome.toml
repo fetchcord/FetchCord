@@ -1,0 +1,3 @@
+name = "GNOME"
+match = ['\bgnome\b']
+icon = "gnome.png"

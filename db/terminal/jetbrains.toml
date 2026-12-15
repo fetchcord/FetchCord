@@ -1,0 +1,3 @@
+name = "JetBrains IDE"
+match = ['\bjetbrains\b', '\bjediterm\b']
+icon = "jetbrains.png"

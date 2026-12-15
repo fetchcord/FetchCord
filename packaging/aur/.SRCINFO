@@ -1,0 +1,17 @@
+pkgbase = fetchcord
+	pkgdesc = Show your system information as Discord Rich Presence
+	pkgver = 4.0.0
+	pkgrel = 1
+	url = https://github.com/fetchcord/FetchCord
+	arch = x86_64
+	arch = aarch64
+	license = MIT
+	makedepends = cargo
+	depends = gcc-libs
+	optdepends = fastfetch: fuller hardware detection
+	optdepends = discord: the client fetchcord talks to
+	options = !lto
+	source = fetchcord-4.0.0.tar.gz::https://github.com/fetchcord/FetchCord/archive/refs/tags/v4.0.0.tar.gz
+	sha256sums = 0000000000000000000000000000000000000000000000000000000000000000
+
+pkgname = fetchcord

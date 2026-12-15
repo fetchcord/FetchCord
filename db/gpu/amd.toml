@@ -1,0 +1,3 @@
+name = "AMD"
+match = ['\bamd\b', '\bradeon\b']
+icon = "amd.png"

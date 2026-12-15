@@ -1,0 +1,4 @@
+name = "Apple"
+match = ['\bapple\b', '\bimac\b', '\bmac ?(mini|studio|pro)\b', '\bmacbook\b']
+icon = "apple.png"
+priority = -5

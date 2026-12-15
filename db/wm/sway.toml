@@ -1,0 +1,3 @@
+name = "Sway"
+match = ['\bsway\b']
+icon = "sway.png"

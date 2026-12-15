@@ -1,0 +1,3 @@
+name = "Panasonic"
+match = ['\bpanasonic\b', '\btoughbook\b']
+icon = "panasonic.png"

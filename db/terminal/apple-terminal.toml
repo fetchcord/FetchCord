@@ -1,0 +1,4 @@
+name = "Apple Terminal"
+match = ['\bapple[_ ]terminal\b', '^terminal(\.app)?$']
+icon = "apple.png"
+app_id = "744950796298354689"

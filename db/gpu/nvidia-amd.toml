@@ -1,0 +1,2 @@
+name = "NVIDIA + AMD"
+match = ['\bnvidiaamd\b', '\bamdnvidia\b']

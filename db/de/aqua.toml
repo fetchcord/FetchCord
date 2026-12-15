@@ -1,0 +1,3 @@
+name = "Aqua"
+match = ['\baqua\b']
+icon = "apple.png"

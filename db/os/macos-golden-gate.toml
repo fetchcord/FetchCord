@@ -1,0 +1,4 @@
+name = "macOS Golden Gate"
+match = ['\bgolden gate\b', '\bmacos 27\b']
+icon = "macos-golden-gate.png"
+priority = 1

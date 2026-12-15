@@ -1,0 +1,4 @@
+name = "Ubuntu"
+match = ['\bubuntu\b']
+icon = "ubuntu.png"
+app_id = "740434138036699178"

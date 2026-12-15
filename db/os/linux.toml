@@ -1,0 +1,4 @@
+name = "Linux"
+match = ['\blinux\b', '\bgnu\b']
+icon = "linux.png"
+priority = -10

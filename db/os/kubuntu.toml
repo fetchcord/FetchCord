@@ -1,0 +1,3 @@
+name = "Kubuntu"
+match = ['\bkubuntu\b']
+icon = "kubuntu.png"

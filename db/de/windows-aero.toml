@@ -1,0 +1,2 @@
+name = "Windows Aero"
+match = ['\baero\b']

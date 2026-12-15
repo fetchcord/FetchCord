@@ -1,0 +1,3 @@
+name = "Rocky Linux"
+match = ['\brocky\b']
+icon = "rockylinux.png"

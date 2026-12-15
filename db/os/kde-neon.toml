@@ -1,0 +1,3 @@
+name = "KDE neon"
+match = ['\bkde neon\b', '^neon\b']
+icon = "kdeneon.png"
