@@ -48,15 +48,15 @@ jobs:
           cargo build --locked -p fetchcord
           for round in 1 2 3 4 5 6; do
             rm -rf apptest && mkdir apptest
-            target/debug/fetchcord app --background --config apptest/config.toml &
-            launcher=$!
-            if [ "$RUNNER_OS" != "Windows" ]; then
-              for i in $(seq 1 100); do kill -0 "$launcher" 2>/dev/null || break; sleep 0.1; done
-              if kill -0 "$launcher" 2>/dev/null; then
-                echo "fetchcord app --background did not detach"
-                kill "$launcher"
-                exit 1
-              fi
+            if [ "$RUNNER_OS" != "Windows" ] && [ $((round % 2)) = 0 ]; then
+              # From a terminal it returns, and lives on when that closes.
+              python3 -c 'import os, pty, signal, sys; signal.alarm(30); sys.exit(os.waitstatus_to_exitcode(pty.spawn(sys.argv[1:])))' \
+                target/debug/fetchcord app --background --config apptest/config.toml
+              launcher=
+            else
+              # Without one, as a service manager starts it, it stays.
+              target/debug/fetchcord app --background --config apptest/config.toml < /dev/null > apptest/log 2>&1 &
+              launcher=$!
             fi
             for i in $(seq 1 50); do [ -f apptest/running-port ] && break; sleep 0.2; done
             port=$(cat apptest/running-port)
@@ -64,11 +64,12 @@ jobs:
             target/debug/fetchcord app --no-open --config apptest/config.toml | grep -q 'already running'
             token=$(curl -fsS "http://127.0.0.1:$port/" | grep -o 'TOKEN = "[0-9a-f]*"' | grep -o '[0-9a-f]\{32\}')
             curl -fsS -H "X-Fetchcord-Token: $token" "http://127.0.0.1:$port/api/state" | grep -q '"app":true'
+            [ -z "$launcher" ] || kill -0 "$launcher"
             # Vary when the quit arrives relative to the start-up work.
             sleep "0.$round"
             curl -fsS -X POST -H "X-Fetchcord-Token: $token" "http://127.0.0.1:$port/api/quit"
 
-            wait "$launcher"
+            [ -z "$launcher" ] || wait "$launcher"
             for i in $(seq 1 50); do [ ! -f apptest/running-port ] && break; sleep 0.2; done
             [ ! -f apptest/running-port ]
           done

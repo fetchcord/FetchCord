@@ -49,10 +49,9 @@ options:
                    instead of the built-in one
   --no-open        with `ui`: print the address instead of opening a browser
   --port N         with `ui`: listen on this port instead of a free one
-  --background     with `app`: do not open the settings page; detached on Unix,
-                   no console window on Windows
-  --foreground     with `app --background` on Unix: stay attached
-                   (for service managers)
+  --background     with `app`: do not open the settings page; started from a
+                   terminal, let go of it (on Windows: no console window)
+  --foreground     with `app --background`: stay attached to the terminal
   --version
 ";
 
@@ -154,7 +153,7 @@ fn run(mut args: Vec<String>) -> Result<(), String> {
                 println!("FetchCord is already running: {url}");
                 return Ok(());
             }
-            if background && !foreground && detach(&original, &path)? {
+            if background && !foreground && in_terminal() && detach(&original, &path)? {
                 println!("FetchCord is running in the background; use its tray icon to open the settings or quit");
                 return Ok(());
             }
@@ -493,6 +492,14 @@ fn quit_app(code: i32) {
     });
 }
 
+/// Whether someone started us from a terminal. A service manager did not,
+/// and it stops everything once the program it started is gone; login
+/// entries written by 4.0.0 do not say `--foreground`.
+fn in_terminal() -> bool {
+    use std::io::IsTerminal;
+    std::io::stdin().is_terminal() || std::io::stdout().is_terminal() || std::io::stderr().is_terminal()
+}
+
 /// Start a detached copy in its own session and wait until it answers.
 /// Returns `false` where `--background` only hides the window (Windows).
 fn detach(args: &[String], config_path: &Path) -> Result<bool, String> {
@@ -505,7 +512,11 @@ fn detach(args: &[String], config_path: &Path) -> Result<bool, String> {
             fn setsid() -> i32;
         }
 
-        let exe = std::env::current_exe().map_err(|e| format!("cannot find this program's own path: {e}"))?;
+        // Inside an AppImage our own path is a mount that goes away with us.
+        let exe = match std::env::var_os("APPIMAGE") {
+            Some(image) => PathBuf::from(image),
+            None => std::env::current_exe().map_err(|e| format!("cannot find this program's own path: {e}"))?,
+        };
         let mut command = Command::new(exe);
         command.args(args).arg(FOREGROUND);
         command.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());

@@ -66,7 +66,7 @@ for desktops without a tray.
 | Linux   | `fetchcord-…-x86_64.AppImage` | Make it executable and open it. |
 
 From a terminal the same thing is `fetchcord app` (add `--background` to skip
-opening the page and detach from the terminal). Plain `fetchcord` still runs in
+opening the page and let go of the terminal). Plain `fetchcord` still runs in
 the foreground until Ctrl+C.
 
 Storage is every built-in drive added up; removable and read-only drives
