@@ -123,6 +123,8 @@ pub struct Config {
     pub specs_compare: bool,
     /// Look for a newer release and say so in the settings page.
     pub check_updates: bool,
+    /// Let the background app install that release by itself.
+    pub install_updates: bool,
     /// Clear the presence while a game started through Steam is running.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub pause_for_games: bool,
@@ -137,6 +139,40 @@ pub struct Config {
     pub buttons: Vec<Button>,
     #[serde(rename = "cycle")]
     pub cycles: Vec<Cycle>,
+    /// What this version did not know in the file and left out.
+    #[serde(skip)]
+    pub skipped: Vec<String>,
+}
+
+/// Every key a config file can have. A file may have been written by a newer
+/// rigcord, so other keys are skipped with a warning, not refused.
+const KEYS: [&str; 17] = [
+    "client_id", "icon_base_url", "update_database", "specs_url", "specs_name", "specs_main", "specs_hide", "specs_compare",
+    "check_updates", "install_updates", "pause_for_games", "legacy_apps", "fastfetch", "fields", "pick", "button", "cycle",
+];
+const BUTTON_KEYS: [&str; 2] = ["label", "url"];
+const CYCLE_KEYS: [&str; 5] = ["details", "state", "large", "small", "seconds"];
+
+/// Take out every key this version does not know.
+fn prune(table: &mut toml::Table, skipped: &mut Vec<String>) {
+    let mut keep = |table: &mut toml::Table, known: &[&str], place: &str| {
+        table.retain(|key, _| {
+            let fine = known.contains(&key);
+            if !fine {
+                skipped.push(format!("{place}unknown setting `{key}`"));
+            }
+            fine
+        });
+    };
+    keep(table, &KEYS, "");
+    for (name, known) in [("button", &BUTTON_KEYS[..]), ("cycle", &CYCLE_KEYS[..])] {
+        let items = table.get_mut(name).and_then(toml::Value::as_array_mut).into_iter().flatten();
+        for (i, item) in items.enumerate() {
+            if let Some(item) = item.as_table_mut() {
+                keep(item, known, &format!("{name} {}: ", i + 1));
+            }
+        }
+    }
 }
 
 /// A link shown under the presence.
@@ -211,6 +247,7 @@ impl Default for Config {
             specs_hide: Vec::new(),
             specs_compare: true,
             check_updates: true,
+            install_updates: true,
             pause_for_games: false,
             legacy_apps: false,
             fastfetch: "fastfetch".into(),
@@ -218,15 +255,74 @@ impl Default for Config {
             pick: BTreeMap::new(),
             buttons: Vec::new(),
             cycles: (0..5).map(Cycle::preset).collect(),
+            skipped: Vec::new(),
         }
     }
 }
 
 impl Config {
-    /// Parse and validate. Every mistake is reported in one go.
+    /// Parse and validate. What this version does not know is left out and
+    /// listed in `skipped`; every real mistake is reported in one go.
     pub fn parse(text: &str) -> Result<Config, String> {
-        let config: Config = toml::from_str(text).map_err(|e| e.to_string())?;
-        config.validate()
+        let mut skipped = Vec::new();
+        let mut config: Config = match toml::from_str(text) {
+            Ok(config) => config,
+            Err(e) => {
+                // The first error says where in the file the mistake is.
+                let mut table: toml::Table = text.parse().map_err(|_| e.to_string())?;
+                prune(&mut table, &mut skipped);
+                if skipped.is_empty() {
+                    return Err(e.to_string());
+                }
+                table.try_into().map_err(|e: toml::de::Error| e.to_string())?
+            }
+        };
+        config.forget_unknown(&mut skipped);
+        match config.validate() {
+            Ok(config) => Ok(Config { skipped, ..config }),
+            Err(errors) => Err(skipped.into_iter().chain([errors]).collect::<Vec<_>>().join("\n")),
+        }
+    }
+
+    /// Leave out fields and card rows this version has not heard of.
+    fn forget_unknown(&mut self, skipped: &mut Vec<String>) {
+        let mut known = |name: &str, place: &str| match name.parse::<Field>() {
+            Ok(_) => true,
+            Err(e) => {
+                skipped.push(format!("{place}{e}"));
+                false
+            }
+        };
+        self.fields.retain(|name, _| known(name, "[fields]: "));
+        self.pick.retain(|name, _| known(name, "[pick]: "));
+        let mut emptied = Vec::new();
+        for (i, cycle) in self.cycles.iter_mut().enumerate() {
+            let had_text = cycle.details.is_some() || cycle.state.is_some();
+            for (key, slot) in [("large", &mut cycle.large), ("small", &mut cycle.small)] {
+                if slot.as_deref().is_some_and(|name| !name.trim().is_empty() && !known(name, &format!("cycle {}: `{key}`: ", i + 1))) {
+                    *slot = None;
+                }
+            }
+            for slot in [&mut cycle.details, &mut cycle.state] {
+                let fine = slot.as_deref().is_none_or(|template| {
+                    field_names(template).all(|name| known(name, &format!("cycle {}: in `{template}`: ", i + 1)))
+                });
+                if !fine {
+                    *slot = None;
+                }
+            }
+            emptied.push(had_text && cycle.details.is_none() && cycle.state.is_none());
+        }
+        // A card whose every line needed something unknown has nothing to say.
+        let mut emptied = emptied.into_iter();
+        self.cycles.retain(|_| !emptied.next().unwrap_or(false));
+        self.specs_hide.retain(|row| {
+            let fine = crate::share::CARD_ROWS.contains(&row.as_str());
+            if !fine {
+                skipped.push(format!("specs_hide: `{row}` is not a row of the card; the rows are {}", crate::share::CARD_ROWS.join(", ")));
+            }
+            fine
+        });
     }
 
     /// The Discord application to show cards through.
@@ -376,6 +472,13 @@ impl Config {
             Err(e) => Err(format!("{}: {e}", path.display())),
         }
     }
+
+    /// Like `load`, but no file yet is the normal first run: the defaults.
+    /// A file that cannot be read is still an error, so that nobody's
+    /// choices are silently replaced by the defaults.
+    pub fn load_or_new(path: &std::path::Path) -> Result<Config, String> {
+        if path.exists() { Config::load(Some(path.to_owned())) } else { Ok(Config::default()) }
+    }
 }
 
 /// The database category a field's entries live in, if it has one. Fields
@@ -388,6 +491,11 @@ pub fn category_of(field: Field) -> Option<Category> {
 pub enum Part {
     Text(String),
     Field(Field),
+}
+
+/// What stands between braces in a template.
+fn field_names(template: &str) -> impl Iterator<Item = &str> {
+    template.split('{').skip(1).filter_map(|rest| Some(rest.split_once('}')?.0))
 }
 
 /// Split "{memory} RAM" into its field and text parts.
@@ -479,6 +587,7 @@ mod tests {
             url = "https://example.org"
             [[cycle]]
             details = "{nope}"
+            state = "{os}"
             large = "nope"
             seconds = 1
             [[cycle]]
@@ -503,9 +612,71 @@ mod tests {
     }
 
     #[test]
-    fn normalizes_base_url_and_rejects_unknown_keys() {
+    fn normalizes_base_url() {
         let config = Config::parse("icon_base_url = \"https://example.org/db\"").unwrap();
         assert_eq!(config.icon_base_url.as_deref(), Some("https://example.org/db/"));
-        assert!(Config::parse("colour = 1").unwrap_err().contains("unknown field `colour`"));
+    }
+
+    #[test]
+    fn a_file_from_a_newer_version_still_works() {
+        let config = Config::parse(
+            r#"
+            colour = 1
+            check_updates = false
+            specs_hide = ["drives", "smell"]
+            [fields]
+            smell = "new"
+            terminal = "kitty"
+            [pick]
+            smell = ["a"]
+            [[button]]
+            label = "b"
+            url = "https://example.org"
+            colour = "red"
+            [[cycle]]
+            details = "{os}"
+            state = "{smell}"
+            small = "smell"
+            blink = true
+            [[cycle]]
+            details = "{smell}"
+            "#,
+        )
+        .unwrap();
+        // What is known was kept...
+        assert!(!config.check_updates);
+        assert_eq!(config.specs_hide, ["drives"]);
+        assert_eq!(config.fields.keys().collect::<Vec<_>>(), ["terminal"]);
+        assert_eq!((config.buttons.len(), config.cycles.len()), (1, 1));
+        assert_eq!((config.cycles[0].details.as_deref(), &config.cycles[0].state, &config.cycles[0].small), (Some("{os}"), &None, &None));
+        // ...and everything else is named.
+        let said = config.skipped.join("\n");
+        for expected in ["unknown setting `colour`", "button 1: unknown setting `colour`", "cycle 1: unknown setting `blink`",
+            "specs_hide: `smell`", "[fields]: unknown field `smell`", "[pick]: unknown field `smell`", "cycle 1: `small`",
+            "cycle 1: in `{smell}`", "cycle 2: in `{smell}`"] {
+            assert!(said.contains(expected), "missing `{expected}` in:\n{said}");
+        }
+        assert_eq!(config.skipped.len(), 9);
+
+        // A value of the wrong kind is a mistake, and says where it is.
+        assert!(Config::parse("check_updates = \"no\"").unwrap_err().contains("line 1"));
+        assert!(Config::parse("[[cycle]]\ndetails = \"{smell}\"").is_err(), "no card is left");
+    }
+
+    #[test]
+    fn the_list_of_known_settings_is_complete() {
+        let full = Config {
+            client_id: Some("1".into()), icon_base_url: Some("a".into()), specs_url: Some("a".into()), specs_name: Some("a".into()),
+            specs_main: true, specs_hide: vec!["drives".into()], pause_for_games: true,
+            pick: [("gpu".to_owned(), vec!["a".to_owned()])].into(),
+            buttons: vec![Button { label: "a".into(), url: "b".into() }],
+            ..Config::default()
+        };
+        let table: toml::Table = full.to_toml().parse().unwrap();
+        let sorted = |keys: &[&str]| keys.iter().map(|key| key.to_string()).collect::<std::collections::BTreeSet<_>>();
+        let found = |value: &toml::Value| value[0].as_table().unwrap().keys().cloned().collect::<std::collections::BTreeSet<_>>();
+        assert_eq!(table.keys().cloned().collect::<std::collections::BTreeSet<_>>(), sorted(&KEYS));
+        assert_eq!(found(&table["button"]), sorted(&BUTTON_KEYS));
+        assert_eq!(found(&table["cycle"]), sorted(&CYCLE_KEYS));
     }
 }

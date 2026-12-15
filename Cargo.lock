@@ -1771,6 +1771,7 @@ version = "0.5.0"
 dependencies = [
  "db",
  "probe",
+ "ring",
  "rpc",
  "serde",
  "serde_json",

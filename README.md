@@ -129,6 +129,7 @@ link on that computer.
 drives, the mainboard or anything else you would rather keep to yourself.
 
 `/specs-compare @someone` puts your computer next to theirs in one message.
+It keeps to the hardware; load, temperatures and single drives stay in `/specs`.
 Both of you need rigcord running and linked. Nothing is read from either
 computer until the person you asked presses **Compare**; they can also
 decline. It ends with a verdict: who has more memory and storage, and who has
@@ -147,9 +148,15 @@ The relay service is in [service/specs](service/specs), and
 - **Pause for games** (off by default) clears the presence while a game
   started through Steam is running, so your profile shows the game. It
   works on Linux and Windows; games from other launchers are not detected.
-- **New versions**: once a day rigcord asks GitHub whether a newer release
-  exists and, if so, says so in the settings page. It never downloads or
-  installs anything itself. Turn it off with `check_updates = false`.
+- **New versions**: once a day the background app asks GitHub whether a newer
+  release exists, installs it and restarts as the new version. It waits until
+  the settings page has not been used for half an hour. `install_updates =
+  false` makes it only say so in the settings page, and `check_updates =
+  false` stops it from looking. `rigcord update` updates right away.
+
+  This works for the AppImage, the macOS application and the programs from an
+  archive. Copies installed by winget, cargo or a Linux package manager are
+  left to those.
 
 ## Starting at login
 
@@ -191,6 +198,22 @@ A running copy downloads one file, `index.json`, from the icon address. That dow
 - Every field is checked. Icon addresses must be exactly `icons/<folder>/<file>.png` (or jpg, webp, gif), so they cannot point outside the icons folder or at another site. Ids, names, patterns and application ids have strict shapes and size limits.
 
 The worst a tampered index can do is change which logo from the same site appears on a card. Set `update_database = false` to never download it.
+
+## Security of program updates
+
+An update is a program, so it is held to more:
+
+- It comes only from this project's GitHub releases, over https. No setting
+  can point it somewhere else. If the project is renamed or moved on GitHub,
+  rigcord follows GitHub's own forwarding to the new place.
+- It must match the SHA-256 checksum published with the release, start on
+  your computer, and report the expected version. Only then is the old copy
+  replaced; if anything fails, the old one stays.
+
+The checksum catches a damaged download. It does not protect against someone
+who can publish releases in this repository, since they could publish a
+matching checksum too. Set `install_updates = false` if you would rather
+decide about each version yourself.
 
 ## Releasing
 

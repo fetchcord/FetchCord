@@ -46,35 +46,84 @@ pub fn fetch(base: &str) -> Result<Database, String> {
     Database::from_json(&body).map_err(|e| format!("{url}: {e}"))
 }
 
-/// Where releases are published.
+/// Where releases are published, for people to open.
 pub const RELEASES: &str = "https://github.com/nyannoying1337/rigcord/releases/latest";
+/// The repository this copy came from.
+const REPOSITORY: &str = "nyannoying1337/rigcord";
 
-/// The version of the latest release, if it is newer than this copy.
+#[derive(Debug, PartialEq, Clone)]
+pub struct Release {
+    pub version: String,
+    /// "owner/name" of the repository that has it, which is another one than
+    /// `REPOSITORY` once the project was renamed or moved.
+    pub repository: String,
+}
+
+/// The latest release, if it is newer than this copy.
 ///
 /// Asks the releases page where "latest" points and reads the version out
 /// of that address; nothing is downloaded and nothing about this computer
 /// is sent beyond rigcord's own version.
-pub fn newer_release() -> Option<String> {
+pub fn newer_release() -> Result<Option<Release>, String> {
     let agent = ureq::AgentBuilder::new()
         .timeout(TIMEOUT)
         .redirects(0)
+        .https_only(true)
         .user_agent(concat!("rigcord/", env!("CARGO_PKG_VERSION")))
         .build();
-    let response = agent.get(RELEASES).call().ok()?;
-    let latest = version_in(response.header("location")?)?;
-    newer(&latest, env!("CARGO_PKG_VERSION")).then_some(latest)
+    let release = follow(REPOSITORY, |address| {
+        let response = agent.get(address).call().map_err(|e| match e {
+            ureq::Error::Status(code, _) => format!("{address} answered {code}"),
+            ureq::Error::Transport(e) => format!("could not reach GitHub: {}", e.kind()),
+        })?;
+        Ok(response.header("location").unwrap_or_default().to_owned())
+    })?;
+    Ok(newer(&release.version, env!("CARGO_PKG_VERSION")).then_some(release))
 }
 
-/// "1.2.3" out of ".../releases/tag/v1.2.3".
-fn version_in(address: &str) -> Option<String> {
-    let version = address.rsplit_once("/tag/v")?.1;
+/// Find the latest release starting from `repository`. When a repository is
+/// renamed or moved, GitHub answers for the old address with the new one;
+/// that is followed, but never to anywhere that is not on GitHub.
+fn follow(repository: &str, ask: impl Fn(&str) -> Result<String, String>) -> Result<Release, String> {
+    let mut repository = repository.to_owned();
+    for _ in 0..4 {
+        let answer = ask(&format!("https://github.com/{repository}/releases/latest"))?;
+        let (place, rest) = split_address(&answer).ok_or("GitHub gave no address for the latest release")?;
+        if let Some(version) = version_in(rest) {
+            return Ok(Release { version, repository: place });
+        }
+        if rest != "releases/latest" || place == repository {
+            return Err("there is no release to be found".to_owned());
+        }
+        repository = place;
+    }
+    Err("GitHub keeps pointing elsewhere".to_owned())
+}
+
+/// "owner/name" and what follows it, out of an address on GitHub.
+fn split_address(address: &str) -> Option<(String, &str)> {
+    let mut parts = address.strip_prefix("https://github.com/")?.splitn(3, '/');
+    let (owner, name, rest) = (parts.next()?, parts.next()?, parts.next()?);
+    let plain = |part: &str| {
+        (1..=100).contains(&part.len()) && !part.starts_with('.') && part.bytes().all(|b| b.is_ascii_alphanumeric() || b"-_.".contains(&b))
+    };
+    (plain(owner) && plain(name)).then(|| (format!("{owner}/{name}"), rest))
+}
+
+/// "1.2.3" out of "releases/tag/v1.2.3".
+fn version_in(rest: &str) -> Option<String> {
+    let version = rest.strip_prefix("releases/tag/v")?;
     let plain = !version.is_empty() && version.len() <= 20 && version.split('.').all(|part| part.parse::<u32>().is_ok());
     plain.then(|| version.to_owned())
 }
 
 fn newer(latest: &str, current: &str) -> bool {
-    let numbers = |version: &str| version.split('.').filter_map(|part| part.parse::<u32>().ok()).collect::<Vec<_>>();
-    numbers(latest) > numbers(current)
+    // "0.5.1-test" comes before 0.5.1, and after everything older than that.
+    let rank = |version: &str| {
+        let (numbers, finished) = version.split_once('-').map_or((version, true), |(numbers, _)| (numbers, false));
+        (numbers.split('.').filter_map(|part| part.parse::<u32>().ok()).collect::<Vec<_>>(), finished)
+    };
+    rank(latest) > rank(current)
 }
 
 /// Decides when a running copy fetches, and remembers what it last said so
@@ -124,13 +173,13 @@ impl Updater {
 
 #[cfg(test)]
 mod release_tests {
-    use super::{newer, version_in};
+    use super::{follow, newer, version_in, Release};
 
     #[test]
     fn reads_and_compares_versions() {
-        assert_eq!(version_in("https://github.com/o/r/releases/tag/v0.10.2").as_deref(), Some("0.10.2"));
-        assert_eq!(version_in("https://github.com/o/r/releases"), None);
-        assert_eq!(version_in("https://github.com/o/r/releases/tag/v1.2.3-<script>"), None);
+        assert_eq!(version_in("releases/tag/v0.10.2").as_deref(), Some("0.10.2"));
+        assert_eq!(version_in("releases"), None);
+        assert_eq!(version_in("releases/tag/v1.2.3-<script>"), None);
         assert!(newer("0.10.0", "0.9.9"));
         assert!(newer("0.3.2", "0.3.1"));
         assert!(!newer("0.3.1", "0.3.1"));
@@ -138,6 +187,27 @@ mod release_tests {
         // A test build hears about the release it was a test for, not older ones.
         assert!(newer("0.5.0", "0.5.0-test"));
         assert!(!newer("0.4.1", "0.5.0-test"));
+        assert!(!newer("0.5.0", "0.5.1-test"));
+    }
+
+    #[test]
+    fn follows_a_moved_repository_but_never_off_github() {
+        let latest = |answers: &'static [(&str, &str)]| {
+            follow("o/old", move |address| {
+                let found = answers.iter().find(|(from, _)| format!("https://github.com/{from}/releases/latest") == address);
+                found.map(|(_, to)| to.to_string()).ok_or_else(|| format!("{address} answered 404"))
+            })
+        };
+        let release = |repository: &str| Ok(Release { version: "1.2.0".into(), repository: repository.into() });
+        assert_eq!(latest(&[("o/old", "https://github.com/o/old/releases/tag/v1.2.0")]), release("o/old"));
+        assert_eq!(latest(&[("o/old", "https://github.com/new/Name.x/releases/latest"),
+            ("new/Name.x", "https://github.com/new/Name.x/releases/tag/v1.2.0")]), release("new/Name.x"));
+        for elsewhere in ["https://example.org/a/b/releases/latest", "http://github.com/a/b/releases/latest", "https://github.com.evil.org/a/b/releases/latest",
+            "https://github.com/../b/releases/latest", "https://github.com/a/b?x/releases/latest", "https://github.com/a/b/raw/main/x", ""] {
+            assert!(follow("o/old", |_| Ok(elsewhere.to_owned())).is_err(), "{elsewhere}");
+        }
+        assert!(latest(&[]).unwrap_err().contains("404"));
+        assert!(latest(&[("o/old", "https://github.com/a/b/releases/latest"), ("a/b", "https://github.com/o/old/releases/latest")]).is_err());
     }
 }
 

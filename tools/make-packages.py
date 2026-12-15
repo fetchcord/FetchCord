@@ -107,13 +107,15 @@ cask "rigcord" do
   desc "{ABOUT}"
   homepage "https://github.com/{REPO}"
 
+  auto_updates true
+
   app "rigcord.app"
 
   zap trash: "~/Library/Application Support/rigcord"
 
   caveats <<~EOS
     rigcord is not signed with an Apple developer certificate. The first
-    time, right-click it in Applications and choose Open.
+    time it is opened, allow it under System Settings > Privacy & Security.
   EOS
 end
 """)

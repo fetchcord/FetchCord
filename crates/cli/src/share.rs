@@ -281,6 +281,101 @@ pub fn card(config: &Config, snapshot: &Snapshot, database: &Database) -> Value 
     })
 }
 
+/// Posted instead of the card when the settings cannot be read: they may
+/// hide rows, so the hardware is not shown without them.
+fn unreadable() -> Value {
+    json!({
+        "title": "Settings problem",
+        "color": 0x7b86f5,
+        "fields": [{ "name": "System", "value": "rigcord cannot read its settings on this computer. `rigcord doctor` says what is wrong." }],
+        "footer": { "text": "rigcord" },
+    })
+}
+
+/// The card as Discord's newer kind of message: the computer with its logo,
+/// then its hardware, then drives and displays, with dividers between them.
+fn layout(card: &Value) -> Value {
+    // Discord allows 4000 characters in one message.
+    let mut left = 3800usize;
+    let mut block = |lines: Vec<String>| -> Option<Value> {
+        let mut kept: Vec<String> = Vec::new();
+        for line in lines {
+            let line: String = line.chars().take(200).collect();
+            let length = line.chars().count() + 1;
+            if length > left {
+                break;
+            }
+            left -= length;
+            kept.push(line);
+        }
+        (!kept.is_empty()).then(|| json!({ "type": 10, "content": kept.join("\n") }))
+    };
+    let row = |name: &str| -> Vec<&str> {
+        let fields = card["fields"].as_array().map(Vec::as_slice).unwrap_or_default();
+        let value = fields.iter().find(|field| field["name"] == name).and_then(|field| field["value"].as_str());
+        // A value of the user's own must not start a heading or a quote.
+        value.unwrap_or_default().lines().map(|line| line.trim_start_matches(['#', '>', '-', ' '])).filter(|line| !line.is_empty()).collect()
+    };
+    let first = |name: &str| row(name).first().map(|line| (*line).to_owned());
+    // "A · B" as A in bold with B in small print below it.
+    let split = |line: &str| -> Vec<String> {
+        match line.split_once(" · ") {
+            Some((main, rest)) => vec![format!("**{main}**"), format!("-# {rest}")],
+            None => vec![format!("**{line}**")],
+        }
+    };
+
+    let mut about = vec![format!("### {}", card["title"].as_str().unwrap_or("Computer"))];
+    about.extend(first("System"));
+    about.extend(first("Computer"));
+    let desktop: Vec<String> = [first("Desktop"), first("Shell")].into_iter().flatten().collect();
+    if !desktop.is_empty() {
+        about.push(desktop.join(" · "));
+    }
+    let now: Vec<String> = [("Uptime", "Up"), ("Installed", "Installed"), ("Battery", "Battery")]
+        .into_iter()
+        .filter_map(|(name, label)| Some(format!("{label} {}", first(name)?)))
+        .collect();
+    if !now.is_empty() {
+        about.push(format!("-# {}", now.join(" · ")));
+    }
+
+    let mut hardware: Vec<String> = row("Processor").into_iter().flat_map(split).collect();
+    for line in row("Graphics") {
+        // The line with the sensors belongs under the GPU, in small print.
+        let sensors = line.contains("% used") || line.contains(" °C") || line.contains("iB / ");
+        hardware.push(if sensors { format!("-# {line}") } else { format!("**{line}**") });
+    }
+    if let Some(memory) = first("Memory") {
+        let (main, swap) = memory.split_once(" · ").map_or((memory.as_str(), None), |(main, swap)| (main, Some(swap)));
+        hardware.push(format!("**Memory** {main}"));
+        hardware.extend(swap.map(|swap| format!("-# {swap}")));
+    }
+
+    let mut rest: Vec<String> = first("Storage").map(|total| format!("**Storage** {total}")).into_iter().collect();
+    rest.extend(row("Drives").into_iter().map(|drive| format!("-# {drive}")));
+    let displays = row("Displays");
+    if displays.len() > 1 {
+        rest.push("**Displays**".to_owned());
+        rest.extend(displays.into_iter().map(|display| format!("-# {display}")));
+    } else {
+        rest.extend(displays.into_iter().map(|display| format!("**Display** {display}")));
+    }
+
+    let top = block(about).map(|text| match card["thumbnail"]["url"].as_str() {
+        Some(url) => json!({ "type": 9, "components": [text], "accessory": { "type": 11, "media": { "url": url } } }),
+        None => text,
+    });
+    let mut parts: Vec<Value> = Vec::new();
+    for part in [top, block(hardware), block(rest)].into_iter().flatten() {
+        if !parts.is_empty() {
+            parts.push(json!({ "type": 14, "spacing": 2 }));
+        }
+        parts.push(part);
+    }
+    json!([{ "type": 17, "accent_color": card["color"], "components": parts }])
+}
+
 /// Post the card as the answer to one /specs. `token` is the one-time reply
 /// address Discord made for that command; it only ever goes to discord.com.
 fn reply(application: &str, token: &str, card: &Value) -> Result<(), String> {
@@ -290,17 +385,29 @@ fn reply(application: &str, token: &str, card: &Value) -> Result<(), String> {
     if !plain(application, b"") || !plain(token, b"._-") {
         return Err("the service sent a reply address that makes no sense".to_owned());
     }
-    let body = json!({ "embeds": [card], "allowed_mentions": { "parse": [] } });
-    agent()
-        .request("PATCH", &format!("{DISCORD}/webhooks/{application}/{token}/messages/@original"))
-        .set("Content-Type", "application/json")
-        .send_string(&body.to_string())
-        .map(|_| ())
-        // Not the error's own text: it would put the reply token in the log.
-        .map_err(|e| match e {
-            ureq::Error::Status(code, _) => format!("Discord did not take the card (status {code})"),
-            _ => "could not reach Discord to post the card".to_owned(),
-        })
+    // The error is Discord's status code, if it answered at all. Never the
+    // error's own text: it would put the reply token in the log.
+    let post = |body: Value| -> Result<(), Option<u16>> {
+        agent()
+            .request("PATCH", &format!("{DISCORD}/webhooks/{application}/{token}/messages/@original"))
+            .set("Content-Type", "application/json")
+            .send_string(&body.to_string())
+            .map(|_| ())
+            .map_err(|e| match e {
+                ureq::Error::Status(code, _) => Some(code),
+                _ => None,
+            })
+    };
+    // 1 << 15 marks a message made of components.
+    let mut sent = post(json!({ "flags": 1 << 15, "components": layout(card), "allowed_mentions": { "parse": [] } }));
+    if sent == Err(Some(400)) {
+        // Should Discord refuse that, the plain card still answers.
+        sent = post(json!({ "embeds": [card], "allowed_mentions": { "parse": [] } }));
+    }
+    sent.map_err(|code| match code {
+        Some(code) => format!("Discord did not take the card (status {code})"),
+        None => "could not reach Discord to post the card".to_owned(),
+    })
 }
 
 type Socket = WebSocket<MaybeTlsStream<TcpStream>>;
@@ -327,7 +434,11 @@ fn connect(base: &str, pass: &str, name: &str, main: bool) -> Result<Socket, Str
 pub fn listen(config_path: PathBuf, database: Database, snapshot: impl Fn(&Config, bool) -> Snapshot) {
     let mut complained = String::new();
     loop {
-        let config = Config::load(Some(config_path.clone())).unwrap_or_default();
+        // Settings that cannot be read may name another service; wait for them.
+        let Ok(config) = Config::load_or_new(&config_path) else {
+            std::thread::sleep(Duration::from_secs(5));
+            continue;
+        };
         let (Some(base), Some(pass)) = (config.specs_base(), pass(&config_path)) else {
             std::thread::sleep(Duration::from_secs(5));
             continue;
@@ -345,8 +456,8 @@ pub fn listen(config_path: PathBuf, database: Database, snapshot: impl Fn(&Confi
                             // A comparison: both people agreed in Discord, and the
                             // service puts the two cards into one message.
                             if let Some(id) = message["want"]["id"].as_str().filter(|id| id.len() <= 64) {
-                                let config = Config::load(Some(config_path.clone())).unwrap_or_default();
-                                if config.specs_compare {
+                                // Settings that cannot be read may hide rows or forbid this.
+                                if let Some(config) = Config::load_or_new(&config_path).ok().filter(|config| config.specs_compare) {
                                     let card = card(&config, &snapshot(&config, true), &database);
                                     let answer = json!({ "card": { "id": id, "title": card["title"], "fields": card["fields"] } });
                                     if socket.send(Message::text(answer.to_string())).is_err() {
@@ -356,8 +467,13 @@ pub fn listen(config_path: PathBuf, database: Database, snapshot: impl Fn(&Confi
                             }
                             let ask = &message["ask"];
                             if let (Some(application), Some(token)) = (ask["application"].as_str(), ask["token"].as_str()) {
-                                let config = Config::load(Some(config_path.clone())).unwrap_or_default();
-                                let card = card(&config, &snapshot(&config, true), &database);
+                                let card = match Config::load_or_new(&config_path) {
+                                    Ok(config) => card(&config, &snapshot(&config, true), &database),
+                                    Err(e) => {
+                                        eprintln!("/specs: {e}");
+                                        unreadable()
+                                    }
+                                };
                                 if let Err(e) = reply(application, token, &card) {
                                     eprintln!("/specs: {e}");
                                 }
@@ -375,7 +491,8 @@ pub fn listen(config_path: PathBuf, database: Database, snapshot: impl Fn(&Confi
                     // Unlinked, renamed or pointed elsewhere: connect anew.
                     if checked.elapsed() >= Duration::from_secs(10) {
                         checked = Instant::now();
-                        let config = Config::load(Some(config_path.clone())).unwrap_or_default();
+                        // While the settings cannot be read, stay as we are.
+                        let Ok(config) = Config::load_or_new(&config_path) else { continue };
                         let now = (
                             config.specs_base().unwrap_or_default().to_owned(),
                             self::pass(&config_path).unwrap_or_default(),
@@ -489,6 +606,30 @@ mod tests {
             row(&snapshot, 0),
             "Intel Arc B580\nIntel UHD Graphics 770\nIntel Arc B580: 1.3 GiB / 11.9 GiB · 51 °C"
         );
+    }
+
+    #[test]
+    fn layout_keeps_every_row_and_stays_within_discords_limit() {
+        let field = |name: &str, value: &str| json!({ "name": name, "value": value, "inline": false });
+        let mut card = json!({ "title": "Desktop", "color": 1, "thumbnail": { "url": "https://example.com/os.png" }, "fields": [
+            field("System", "CachyOS · Linux 7"), field("Processor", "i5-13600K · 1% used"),
+            field("Graphics", "Intel Arc B580\n11% used · 52 °C"), field("Memory", "6.8 GiB / 62.5 GiB · swap 0.0 GiB / 1.0 GiB"),
+            field("Storage", "3 / 6"), field("Drives", "`/`  1 / 2\n`/mnt`  2 / 4"), field("Displays", "# 2560x1440 @ 240 Hz"),
+            field("Shell", "fish"), field("Battery", "80%"), field("Uptime", "5h"),
+        ] });
+        let parts = layout(&card)[0]["components"].clone();
+        assert_eq!(parts[0]["accessory"]["media"]["url"], "https://example.com/os.png");
+        assert_eq!(parts[0]["components"][0]["content"], "### Desktop\nCachyOS · Linux 7\nfish\n-# Up 5h · Battery 80%");
+        assert_eq!(parts[2]["content"],
+            "**i5-13600K**\n-# 1% used\n**Intel Arc B580**\n-# 11% used · 52 °C\n**Memory** 6.8 GiB / 62.5 GiB\n-# swap 0.0 GiB / 1.0 GiB");
+        assert_eq!(parts[4]["content"], "**Storage** 3 / 6\n-# `/`  1 / 2\n-# `/mnt`  2 / 4\n**Display** 2560x1440 @ 240 Hz");
+
+        card["fields"] = json!([field("Graphics", &"g\n".repeat(1500)), field("Drives", &"d\n".repeat(1500))]);
+        card["thumbnail"] = Value::Null;
+        let parts = layout(&card)[0]["components"].clone();
+        let text: usize = parts.as_array().unwrap().iter().filter_map(|p| p["content"].as_str()).map(|t| t.chars().count()).sum();
+        assert!(text <= 4000);
+        assert_eq!(parts[0]["content"], "### Desktop");
     }
 
     #[test]

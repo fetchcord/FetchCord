@@ -315,7 +315,7 @@ function changed() { say("Unsaved changes", "dirty"); clearTimeout(timer); timer
 
 // What the server expects: the same shape as the config file.
 function payload() {
-  return { client_id: cfg.client_id || null, icon_base_url: cfg.icon_base_url || null, specs_url: cfg.specs_url || null, specs_name: cfg.specs_name || null, specs_main: cfg.specs_main, specs_hide: cfg.specs_hide, specs_compare: cfg.specs_compare, check_updates: cfg.check_updates, pause_for_games: cfg.pause_for_games, update_database: cfg.update_database, legacy_apps: cfg.legacy_apps,
+  return { client_id: cfg.client_id || null, icon_base_url: cfg.icon_base_url || null, specs_url: cfg.specs_url || null, specs_name: cfg.specs_name || null, specs_main: cfg.specs_main, specs_hide: cfg.specs_hide, specs_compare: cfg.specs_compare, check_updates: cfg.check_updates, install_updates: cfg.install_updates, pause_for_games: cfg.pause_for_games, update_database: cfg.update_database, legacy_apps: cfg.legacy_apps,
     fastfetch: cfg.fastfetch, fields: cfg.fields, pick: cfg.pick, button: cfg.button,
     cycle: cfg.cycle.map(c => ({ details: c.details || null, state: c.state || null, large: c.large || null,
       small: c.small || null, seconds: Number(c.seconds) || 0 })) };
@@ -348,8 +348,10 @@ function drawRail() {
   put($("rail"), tabs.map(([id, label, count, alert]) => h("button", { className: "tab", "aria-current": id === tab ? "page" : "false",
     onclick: () => { tab = id; menuOpen = false; drawRail(); drawPage(); $("page").parentElement.scrollTop = 0; } },
     icon(id), label, count ? h("b", { className: alert ? "alert" : "" }, count) : null)).concat(
+    state.newer && state.newer_installed ? [h("div", { className: "newer" },
+      h("strong", {}, `Version ${state.newer} is ready`), h("span", {}, "It starts by itself after you close this page, within half an hour."))] :
     state.newer ? [h("a", { className: "newer", href: state.releases, target: "_blank", rel: "noopener" },
-      h("strong", {}, `Version ${state.newer} is available`), h("span", {}, `You have ${state.version}. Open the downloads page.`))] : []));
+      h("strong", {}, `Version ${state.newer} is available`), h("span", {}, `You have ${state.version}. Open the downloads page.${state.newer_problem ? ` Not installed by itself: ${state.newer_problem}.` : ""}`))] : []));
 }
 
 /* ---------- rotation ---------- */
@@ -606,6 +608,9 @@ function pageConnection() {
       item("New versions", `Look once a day for a newer rigcord and say so here. This is version ${state.version}.`,
         h("span", { className: "switch" }, h("input", { type: "checkbox", checked: cfg.check_updates, "aria-label": "Look for new versions",
           onchange: e => { cfg.check_updates = e.target.checked; changed(); } }), h("i"))),
+      item("Install new versions", "Download a new version from GitHub, check it and switch to it, without asking. Copies from a package manager are left to it.",
+        h("span", { className: "switch" }, h("input", { type: "checkbox", checked: cfg.install_updates, "aria-label": "Install new versions automatically",
+          onchange: e => { cfg.install_updates = e.target.checked; changed(); } }), h("i"))),
       item("Original artwork", "Where an entry has no logo of its own, show the original FetchCord's artwork. Those cards appear under that application's name.",
         h("span", { className: "switch" }, h("input", { type: "checkbox", checked: cfg.legacy_apps, "aria-label": "Use original artwork as a fallback",
           onchange: e => { cfg.legacy_apps = e.target.checked; changed(); } }), h("i"))),
@@ -687,7 +692,7 @@ async function start() {
   $("save-key").textContent = /Mac/.test(navigator.platform) ? "⌘S" : "Ctrl S";
   state = await api("/api/state");
   const c = state.config;
-  cfg = { client_id: c.client_id || "", icon_base_url: c.icon_base_url || "", specs_url: c.specs_url || "", specs_name: c.specs_name || "", specs_main: !!c.specs_main, specs_hide: c.specs_hide || [], specs_compare: c.specs_compare !== false, check_updates: c.check_updates !== false, pause_for_games: !!c.pause_for_games, update_database: c.update_database, legacy_apps: c.legacy_apps, fastfetch: c.fastfetch,
+  cfg = { client_id: c.client_id || "", icon_base_url: c.icon_base_url || "", specs_url: c.specs_url || "", specs_name: c.specs_name || "", specs_main: !!c.specs_main, specs_hide: c.specs_hide || [], specs_compare: c.specs_compare !== false, check_updates: c.check_updates !== false, install_updates: c.install_updates !== false, pause_for_games: !!c.pause_for_games, update_database: c.update_database, legacy_apps: c.legacy_apps, fastfetch: c.fastfetch,
     fields: { ...c.fields }, pick: Object.fromEntries(Object.entries(c.pick || {}).map(([k, v]) => [k, [...v]])), button: (c.button || []).map(b => ({ ...b })), cycle: c.cycle.map(x => ({ ...x })) };
   $("file").textContent = state.exists ? state.path : `${state.path} (created when you save)`;
   $("save").onclick = save;
@@ -701,6 +706,7 @@ async function start() {
   await refresh();
   shareLoad();
   if (state.error) say(state.error.split("\n")[0], "bad");
+  else if (state.skipped.length) say(`Left out, as this version does not know it: ${state.skipped.join("; ")}. Saving keeps the old file as config.toml.old.`, "bad");
   else if (state.fastfetch_note) say(state.fastfetch_note[0].toUpperCase() + state.fastfetch_note.slice(1), "");
 }
 start().catch(e => say("Could not load: " + e.message, "bad"));

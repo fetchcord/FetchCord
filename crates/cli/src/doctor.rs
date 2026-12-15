@@ -60,8 +60,9 @@ pub fn run(
     let system = format!("{} {}", std::env::consts::OS, std::env::consts::ARCH);
     let version = env!("CARGO_PKG_VERSION");
     match update::newer_release() {
-        Some(newer) => report.say(Note, "version", &format!("{version} on {system}; {newer} is out: {}", update::RELEASES)),
-        None => report.say(Fine, "version", &format!("{version} on {system}")),
+        Ok(Some(newer)) => report.say(Note, "version", &format!("{version} on {system}; {} is out: run `rigcord update`, or see {}", newer.version, update::RELEASES)),
+        Ok(None) => report.say(Fine, "version", &format!("{version} on {system}")),
+        Err(e) => report.say(Note, "version", &format!("{version} on {system}; could not look for a newer one: {e}")),
     }
 
     let exists = path.is_some_and(Path::exists);
@@ -69,6 +70,9 @@ pub fn run(
         Ok(config) => {
             let place = path.map(|path| path.display().to_string()).unwrap_or_default();
             report.say(Fine, "settings", &if exists { place } else { "no file yet, using the defaults".to_owned() });
+            if !config.skipped.is_empty() {
+                report.say(Note, "settings", &format!("left out, as this version does not know it:\n{}", config.skipped.join("\n")));
+            }
             config
         }
         Err(e) => {

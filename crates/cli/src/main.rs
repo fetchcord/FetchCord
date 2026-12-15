@@ -7,6 +7,7 @@ mod share;
 mod tray;
 mod ui;
 mod update;
+mod upgrade;
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -33,6 +34,7 @@ usage:
   rigcord --dry-run    print what would be sent to Discord, then exit
   rigcord report       show what was detected and which icons matched
   rigcord doctor       check everything rigcord depends on, and say what is wrong
+  rigcord update       install the newest release now
   rigcord ui           open the settings page in your browser
   rigcord init         write a default config file
   rigcord autostart enable     start rigcord whenever you log in
@@ -94,6 +96,8 @@ fn run(mut args: Vec<String>) -> Result<(), String> {
     let dry_run = take_flag(&mut args, "--dry-run");
     let no_open = take_flag(&mut args, "--no-open");
     let background = take_flag(&mut args, "--background");
+    // Set by a copy that just replaced itself with this one.
+    let updated = take_flag(&mut args, upgrade::UPDATED);
     let port = match take_option(&mut args, "--port")? {
         Some(port) => port.parse::<u16>().map_err(|_| format!("--port: `{port}` is not a port number"))?,
         None => 0,
@@ -130,6 +134,12 @@ fn run(mut args: Vec<String>) -> Result<(), String> {
                 .or_else(config::default_path)
                 .ok_or("cannot work out where the config file goes; pass --config FILE")?;
             let open = !no_open && !background;
+            for _ in 0..40 {
+                if !updated || ui::running_instance(&path).is_none() {
+                    break;
+                }
+                sleep(Duration::from_millis(500));
+            }
             // One copy per config: a second start only brings up the page.
             if let Some(url) = ui::running_instance(&path) {
                 if open {
@@ -141,10 +151,15 @@ fn run(mut args: Vec<String>) -> Result<(), String> {
             let database = load_database(db_path.as_deref())?;
             let for_presence = load_database(db_path.as_deref())?;
             // No config file yet is the normal first run: the defaults work.
-            let config = Config::load(Some(path.clone())).unwrap_or_default();
+            let config = Config::load_or_new(&path).unwrap_or_else(|_| {
+                // Show nothing rather than cards nobody chose; the presence
+                // loop says what is wrong and looks again.
+                Config { cycles: Vec::new(), ..Config::default() }
+            });
             let (presence_path, may_update) = (path.clone(), db_path.is_none());
             println!("rigcord is running in the background; use its tray icon to open the settings or quit");
             hide_console();
+            upgrade::tidy();
             std::thread::spawn(move || run_presence(config, Some(presence_path), for_presence, may_update));
             // The settings page is served from its own thread and tells us
             // its address; the main thread belongs to the tray icon.
@@ -175,6 +190,19 @@ fn run(mut args: Vec<String>) -> Result<(), String> {
         ["report"] => {
             let config = Config::load(config_path)?;
             report(&config, &load_database(db_path.as_deref())?);
+            Ok(())
+        }
+        ["update"] => {
+            let Some(release) = update::newer_release()? else {
+                println!("rigcord {} is the newest version", env!("CARGO_PKG_VERSION"));
+                return Ok(());
+            };
+            let version = release.version.clone();
+            let by_hand = |why| format!("{why}\nVersion {version} is at {}", update::RELEASES);
+            let installed = upgrade::installed().map_err(by_hand)?;
+            println!("installing rigcord {version}");
+            upgrade::install(&installed, &release).map_err(by_hand)?;
+            println!("done; a copy that is already running keeps its version until it is started again");
             Ok(())
         }
         ["doctor"] => {
@@ -324,7 +352,11 @@ fn run_presence(
         match Config::load(config_path.clone()) {
             Ok(new) => {
                 config = new;
-                config_error.clear();
+                let skipped = config.skipped.join("\n");
+                if !skipped.is_empty() && skipped != config_error {
+                    eprintln!("left out of the settings, as this version does not know it:\n{skipped}");
+                }
+                config_error = skipped;
             }
             // The background app starts before any settings were saved.
             Err(_) if config_path.as_ref().is_some_and(|path| !path.exists()) => {

@@ -21,6 +21,8 @@ Your hostname and user name are not on any default card.
   where the latest release is, and reads the version number from the
   answer. The request carries rigcord's version number and nothing else.
   Turn it off with `check_updates = false`.
+- **A new version**, when there is one: the background app downloads it and
+  its checksum from GitHub. Turn it off with `install_updates = false`.
 - **Logos** are not downloaded by rigcord. Discord fetches them by address
   when it shows a card.
 

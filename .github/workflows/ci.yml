@@ -60,6 +60,31 @@ jobs:
             [ ! -f apptest/running-port ]
           done
 
+      - name: Updates itself
+        shell: bash
+        run: |
+          # A copy that claims to be older has to replace itself with the
+          # latest release, outside the build directory.
+          cp crates/cli/Cargo.toml Cargo.lock "$RUNNER_TEMP/"
+          sed -i.bak 's/^version = .*/version = "0.0.1"/' crates/cli/Cargo.toml
+          cargo build -p rigcord
+          home="$RUNNER_TEMP/installed"
+          program="$home/rigcord"
+          if [ "$RUNNER_OS" = "macOS" ]; then program="$home/rigcord.app/Contents/MacOS/rigcord"; fi
+          mkdir -p "$(dirname "$program")"
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            cp target/debug/rigcord.exe target/debug/rigcord-app.exe "$home/"
+          else
+            cp target/debug/rigcord "$program"
+          fi
+          [ "$("$program" --version | tr -d '\r')" = "rigcord 0.0.1" ]
+          "$program" update
+          "$program" --version
+          [ "$("$program" --version | tr -d '\r')" != "rigcord 0.0.1" ]
+          # The whole application was replaced, with its signature intact.
+          if [ "$RUNNER_OS" = "macOS" ]; then codesign --verify "$home/rigcord.app"; fi
+          ls -la "$home"
+
   lint:
     name: Lint and database check
     runs-on: ubuntu-latest

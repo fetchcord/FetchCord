@@ -10,6 +10,7 @@ use std::cell::{Cell, RefCell};
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::{Duration, Instant};
 
 use db::Database;
 use probe::{Field, Probe, Snapshot};
@@ -20,6 +21,7 @@ use crate::autostart;
 use crate::share;
 use crate::config::{Config, PRESETS};
 use crate::presence;
+use crate::upgrade;
 
 /// The generic icons, built into the binary so the preview always has them
 /// (see build.rs).
@@ -48,18 +50,66 @@ struct Ui<'a> {
     port: u16,
     /// A /specs link that is under way, shared with the thread doing it.
     link: Arc<Mutex<Link>>,
-    /// The version of a newer release, once one was found.
-    newer: Arc<Mutex<Option<String>>>,
+    /// What is known about a newer release.
+    newer: Arc<Mutex<Newer>>,
+    /// When the page last asked for anything: while someone is using it, an
+    /// update does not restart the app under them.
+    used: Arc<Mutex<Option<Instant>>>,
 }
 
-/// Look for a newer release now and once a day, unless switched off.
-fn watch_releases(config_path: PathBuf) -> Arc<Mutex<Option<String>>> {
-    let newer: Arc<Mutex<Option<String>>> = Arc::default();
+#[derive(Default)]
+struct Newer {
+    version: Option<String>,
+    /// It is in place and starts once the page is no longer in use.
+    installed: bool,
+    /// Why it was not installed.
+    problem: Option<String>,
+}
+
+/// How long the page has to be left alone before an update restarts the app.
+const LEFT_ALONE: Duration = Duration::from_secs(30 * 60);
+
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+/// Look for a newer release now and once a day, unless switched off. The
+/// background app also installs it and starts over as the new version.
+fn watch_releases(config_path: PathBuf, app: bool, used: Arc<Mutex<Option<Instant>>>) -> Arc<Mutex<Newer>> {
+    let newer: Arc<Mutex<Newer>> = Arc::default();
     let found = newer.clone();
     std::thread::spawn(move || loop {
-        if Config::load(Some(config_path.clone())).unwrap_or_default().check_updates {
-            if let Some(version) = crate::update::newer_release() {
-                *found.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(version);
+        // Settings that cannot be read may well say not to look.
+        let config = Config::load_or_new(&config_path).unwrap_or(Config { check_updates: false, ..Config::default() });
+        let looked = if config.check_updates { crate::update::newer_release() } else { Ok(None) };
+        if let Err(why) = &looked {
+            eprintln!("could not look for a newer version: {why}");
+        }
+        if let Ok(Some(release)) = looked {
+            let version = release.version.clone();
+            lock(&found).version = Some(version.clone());
+            if app && config.install_updates {
+                let installed = upgrade::installed();
+                match installed.and_then(|installed| upgrade::install(&installed, &release).map(|()| installed)) {
+                    Ok(installed) => {
+                        println!("rigcord {version} is installed and starts once the settings page is not in use");
+                        *lock(&found) = Newer { version: Some(version), installed: true, problem: None };
+                        while lock(&used).is_some_and(|last| last.elapsed() < LEFT_ALONE) {
+                            std::thread::sleep(Duration::from_secs(20));
+                        }
+                        forget_instance(&config_path);
+                        match upgrade::restart(&installed) {
+                            Ok(()) => crate::quit_app(0),
+                            Err(why) => lock(&found).problem = Some(why),
+                        }
+                        // Still here: the new version waits for the next start.
+                        return;
+                    }
+                    Err(why) => {
+                        eprintln!("rigcord {version} is out but was not installed: {why}");
+                        lock(&found).problem = Some(why);
+                    }
+                }
             }
         }
         std::thread::sleep(crate::update::EVERY);
@@ -157,7 +207,8 @@ pub fn serve(
     let server = Server::http(("127.0.0.1", port)).map_err(|e| format!("could not start: {e}"))?;
     let port = server.server_addr().to_ip().map(|a| a.port()).ok_or("could not find the port")?;
     let url = format!("http://127.0.0.1:{port}/");
-    let newer = watch_releases(config_path.clone());
+    let used = Arc::default();
+    let newer = watch_releases(config_path.clone(), app.is_some(), Arc::clone(&used));
 
     let ui = Ui {
         config_path,
@@ -171,6 +222,7 @@ pub fn serve(
         port,
         link: Arc::default(),
         newer,
+        used,
     };
 
     let note = ui.app.is_some().then(|| port_file(&ui.config_path));
@@ -208,6 +260,9 @@ impl Ui<'_> {
         };
         if !header("Host").is_some_and(|host| self.hosts.contains(&host)) {
             return text(403, "wrong host");
+        }
+        if request.url() != "/api/hello" {
+            *lock(&self.used) = Some(Instant::now());
         }
         let authorized = header(TOKEN_HEADER).as_deref() == Some(self.token.as_str());
         let method = request.method().clone();
@@ -296,12 +351,15 @@ impl Ui<'_> {
             })
             .collect();
         let note = snapshot.fastfetch_error.clone();
+        let newer = lock(&self.newer);
         *self.detected.borrow_mut() = snapshot;
 
         json!({
             "app": self.app.is_some(),
             "version": env!("CARGO_PKG_VERSION"),
-            "newer": self.newer.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clone(),
+            "newer": newer.version,
+            "newer_installed": newer.installed,
+            "newer_problem": newer.problem,
             "releases": crate::update::RELEASES,
             "games_detected": crate::games::DETECTED_HERE,
             "card_rows": share::CARD_ROWS,
@@ -309,6 +367,7 @@ impl Ui<'_> {
             "path": self.config_path.display().to_string(),
             "exists": self.config_path.exists(),
             "error": error,
+            "skipped": config.skipped,
             "fastfetch_note": note,
             "choices": choices,
             "config": config,
@@ -421,6 +480,11 @@ impl Ui<'_> {
         let path = &self.config_path;
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent).map_err(|e| format!("{}: {e}", parent.display()))?;
+        }
+        // Settings this version does not know would be lost by writing the
+        // file anew, so the old one is kept beside it.
+        if Config::load_or_new(path).map_or(true, |old| !old.skipped.is_empty()) {
+            let _ = std::fs::copy(path, path.with_extension("toml.old"));
         }
         let text = format!("# rigcord configuration, written by `rigcord ui`\n\n{}", config.to_toml());
         std::fs::write(path, text).map_err(|e| format!("{}: {e}", path.display()))
