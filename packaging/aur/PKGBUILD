@@ -1,6 +1,6 @@
 # Maintainer: nyannoying1337 <17437302+nyannoying1337@users.noreply.github.com>
 pkgname=rigcord
-pkgver=0.4.1
+pkgver=0.5.0
 pkgrel=1
 pkgdesc="Show your system information as Discord Rich Presence"
 arch=('x86_64' 'aarch64')
@@ -13,7 +13,7 @@ optdepends=('fastfetch: fuller hardware detection'
 # The C parts of the TLS library do not link with makepkg's LTO flags.
 options=('!lto')
 source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")
-sha256sums=('820308307427a30c8abb500731ea2c89fd06069861393abf02b65e7858154b0b')
+sha256sums=('1d5a1bf3f64a90d42b2f2266a902a57cd892241c91d17bc5cabf5b36ce63d4ca')
 
 prepare() {
   cd "$pkgname-$pkgver"
