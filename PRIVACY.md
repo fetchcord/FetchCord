@@ -46,6 +46,13 @@ together with the name of the computer (by default "Desktop" or "Laptop",
 never the hostname) and whether it is your default. When FetchCord stops, that
 is gone.
 
+**Taking turns with the presence.** Your linked computers tell the service
+when they have cards to show, when they have shown them once, and when they
+stop, for example because a game started. The service answers whose turn it
+is. The cards themselves are not sent, the reason for stopping is not said,
+and whose turn it is is kept only with the open connection. With **Ignore the
+others** in the settings, none of this is sent.
+
 **When you type /specs.** Discord tells the service which account ran the
 command. The service passes a one-time reply address to your FetchCord, which
 reads the hardware at that moment and posts the card to Discord directly.

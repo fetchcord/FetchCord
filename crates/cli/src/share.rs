@@ -20,8 +20,11 @@ use tungstenite::stream::MaybeTlsStream;
 use tungstenite::{Message, WebSocket};
 
 use crate::config::Config;
+use crate::turns::Turns;
 
 const KEEP_ALIVE: Duration = Duration::from_secs(30);
+/// How often to look for something to send.
+const LOOK: Duration = Duration::from_millis(500);
 const RECONNECT: Duration = Duration::from_secs(20);
 const DISCORD: &str = "https://discord.com/api/v10";
 
@@ -419,7 +422,7 @@ fn connect(base: &str, pass: &str, name: &str, main: bool) -> Result<Socket, Str
     request.headers_mut().insert("Authorization", bearer);
     let (socket, _) = tungstenite::connect(request).map_err(|e| e.to_string())?;
     // Wake up regularly to send a keep-alive and to notice changed settings.
-    let timeout = Some(KEEP_ALIVE);
+    let timeout = Some(LOOK);
     let _ = match socket.get_ref() {
         MaybeTlsStream::Plain(stream) => stream.set_read_timeout(timeout),
         MaybeTlsStream::Rustls(stream) => stream.sock.set_read_timeout(timeout),
@@ -431,7 +434,7 @@ fn connect(base: &str, pass: &str, name: &str, main: bool) -> Result<Socket, Str
 /// Run for as long as FetchCord does: while this computer is linked, stay
 /// connected and answer each /specs. `snapshot` reads the machine afresh;
 /// its second argument asks for everything, which a card needs.
-pub fn listen(config_path: PathBuf, database: Database, snapshot: impl Fn(&Config, bool) -> Snapshot) {
+pub fn listen(config_path: PathBuf, database: Database, turns: &Turns, snapshot: impl Fn(&Config, bool) -> Snapshot) {
     let mut complained = String::new();
     loop {
         // Settings that cannot be read may name another service; wait for them.
@@ -448,11 +451,27 @@ pub fn listen(config_path: PathBuf, database: Database, snapshot: impl Fn(&Confi
         match connect(base, &pass, &name, config.specs_main) {
             Ok(mut socket) => {
                 complained.clear();
+                turns.connected();
                 let mut checked = Instant::now();
+                let mut greeted = Instant::now();
                 loop {
+                    if let Some(text) = turns.outgoing(Instant::now()) {
+                        if socket.send(Message::text(text)).is_err() {
+                            break;
+                        }
+                    }
+                    if greeted.elapsed() >= KEEP_ALIVE {
+                        greeted = Instant::now();
+                        if socket.send(Message::text("ping")).is_err() {
+                            break;
+                        }
+                    }
                     match socket.read() {
                         Ok(Message::Text(text)) => {
                             let message: Value = serde_json::from_str(text.as_str()).unwrap_or_default();
+                            if turns.heard(&message) {
+                                continue;
+                            }
                             // A comparison: both people agreed in Discord, and the
                             // service puts the two cards into one message.
                             if let Some(id) = message["want"]["id"].as_str().filter(|id| id.len() <= 64) {
@@ -481,11 +500,7 @@ pub fn listen(config_path: PathBuf, database: Database, snapshot: impl Fn(&Confi
                         }
                         Ok(Message::Close(_)) => break,
                         Ok(_) => {}
-                        Err(tungstenite::Error::Io(e)) if matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) => {
-                            if socket.send(Message::text("ping")).is_err() {
-                                break;
-                            }
-                        }
+                        Err(tungstenite::Error::Io(e)) if matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) => {}
                         Err(_) => break,
                     }
                     // Unlinked, renamed or pointed elsewhere: connect anew.
@@ -505,8 +520,10 @@ pub fn listen(config_path: PathBuf, database: Database, snapshot: impl Fn(&Confi
                         }
                     }
                 }
+                turns.disconnected();
             }
             Err(e) => {
+                turns.disconnected();
                 if e != complained {
                     eprintln!("/specs: could not connect to the service: {e}");
                     complained = e;

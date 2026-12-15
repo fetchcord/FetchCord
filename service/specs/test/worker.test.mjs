@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import worker, { pass, holder, sideBySide } from "../src/worker.js";
-import { answer, pick, collect, deliver, awake, Live } from "../src/live.js";
+import { answer, pick, collect, deliver, awake, nextTurn, Live } from "../src/live.js";
 import { COMMANDS } from "../src/commands.js";
 import { database } from "./d1.mjs";
 
@@ -236,6 +236,76 @@ test("a computer that has gone quiet is not asked", async () => {
   const live = new Live({ setWebSocketAutoResponse() {}, getWebSockets: () => sockets, getWebSocketAutoResponseTimestamp: s => s.heard });
   assert.deepEqual((await (await live.fetch(new Request("https://live/names"))).json()).names, ["Desktop", "New"]);
   assert.equal(live.connections().length, 3);
+});
+
+// Computers on one account's relay, with sockets that record what they get.
+function turns() {
+  globalThis.WebSocketRequestResponsePair = class {};
+  const sockets = [];
+  const live = new Live({ setWebSocketAutoResponse() {}, getWebSockets: () => [...sockets], getWebSocketAutoResponseTimestamp: s => s.heard });
+  const join = (name, since) => {
+    const socket = { heard: new Date(), kept: { name, main: false, since }, got: [],
+      serializeAttachment(value) { this.kept = structuredClone(value); }, deserializeAttachment() { return structuredClone(this.kept); },
+      send(text) { this.got.push(JSON.parse(text).turn); }, close() {} };
+    sockets.push(socket);
+    return { socket, say: (state, only = false) => live.webSocketMessage(socket, JSON.stringify({ turn: { state, only } })),
+      last: () => socket.got.at(-1), leave() { sockets.splice(sockets.indexOf(socket), 1); live.webSocketClose(socket, 1000); } };
+  };
+  return { join, live, showing: () => sockets.filter(s => s.kept.turn === "showing").map(s => s.kept.name) };
+}
+
+test("computers take turns with the presence", () => {
+  const { join, showing } = turns();
+  const now = Date.now(), pc = join("PC", now - 3), mac = join("Mac", now - 2), old = join("Old version", now - 1);
+  pc.say("ready");
+  assert.deepEqual(pc.last(), { yours: true, others: false });
+  pc.say("done");
+  assert.deepEqual(pc.last(), { yours: true, others: false }, "alone, it simply goes on");
+  mac.say("ready");
+  assert.deepEqual(mac.last(), { yours: false, others: true });
+  pc.say("done");
+  assert.equal(pc.last().yours, false);
+  assert.equal(mac.last().yours, true);
+  pc.say("done");
+  assert.deepEqual(showing(), ["Mac"], "a turn can only be ended by the computer that has it");
+  mac.say("done");
+  assert.deepEqual(showing(), ["PC"]);
+  assert.equal(old.socket.got.length, 0, "a version that does not know about turns hears nothing of them");
+});
+
+test("the next computer takes over from one that stops, leaves or falls asleep", () => {
+  const { join, showing } = turns();
+  const now = Date.now(), pc = join("PC", now - 300_000), mac = join("Mac", now - 200_000), box = join("Box", now - 150_000);
+  for (const c of [pc, mac, box]) c.say("ready");
+  pc.say("out");   // a game started, or Discord was closed
+  assert.deepEqual(showing(), ["Mac"]);
+  assert.equal(mac.last().yours, true);
+  mac.leave();
+  assert.deepEqual(showing(), ["Box"]);
+  pc.say("ready");
+  assert.deepEqual(showing(), ["Box"]);
+  box.socket.heard = new Date(now - 140_000);
+  pc.say("ready");
+  assert.deepEqual(showing(), ["PC"]);
+  assert.equal(pc.last().yours, true);
+  box.socket.heard = new Date();   // awake again: it waits, and is told so
+  box.say("done");
+  assert.deepEqual(showing(), ["PC"]);
+  assert.equal(box.last().yours, false);
+});
+
+test("a computer set to be the only one shown keeps the turn", () => {
+  const { join, showing } = turns();
+  const now = Date.now(), pc = join("PC", now - 3), mac = join("Mac", now - 2);
+  pc.say("ready");
+  mac.say("ready", true);
+  assert.deepEqual(showing(), ["Mac"]);
+  assert.equal(pc.last().yours, false);
+  mac.say("done", true);
+  assert.deepEqual(showing(), ["Mac"]);
+  mac.say("out");
+  assert.deepEqual(showing(), ["PC"]);
+  assert.equal(nextTurn([]), null);
 });
 
 test("which computer answers", () => {

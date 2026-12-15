@@ -126,6 +126,10 @@ pub struct Config {
     /// Hand this computer's card to the service for /specs-compare, once
     /// the person asked has agreed in Discord.
     pub specs_compare: bool,
+    /// What the presence does while linked computers of the same account
+    /// run FetchCord too.
+    #[serde(skip_serializing_if = "Several::is_default")]
+    pub several_computers: Several,
     /// Look for a newer release and say so in the settings page.
     pub check_updates: bool,
     /// Let the background app install that release by itself.
@@ -152,11 +156,29 @@ pub struct Config {
     pub skipped: Vec<String>,
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Several {
+    /// Each shows its cards once, then the next one does.
+    #[default]
+    Turns,
+    /// Show this computer; the others stay quiet while it can.
+    Only,
+    /// Show this computer's cards whatever the others do.
+    Always,
+}
+
+impl Several {
+    fn is_default(&self) -> bool {
+        *self == Self::Turns
+    }
+}
+
 /// Every key a config file can have. A file may have been written by a newer
 /// FetchCord, so other keys are skipped with a warning, not refused.
-const KEYS: [&str; 18] = [
+const KEYS: [&str; 19] = [
     "client_id", "icon_base_url", "update_database", "specs_url", "specs_name", "specs_main", "specs_hide", "specs_compare",
-    "check_updates", "install_updates", "pause_for_games", "pause_when", "legacy_apps", "fastfetch", "fields", "pick", "button", "cycle",
+    "several_computers", "check_updates", "install_updates", "pause_for_games", "pause_when", "legacy_apps", "fastfetch", "fields", "pick", "button", "cycle",
 ];
 const BUTTON_KEYS: [&str; 2] = ["label", "url"];
 const CYCLE_KEYS: [&str; 5] = ["details", "state", "large", "small", "seconds"];
@@ -254,6 +276,7 @@ impl Default for Config {
             specs_main: false,
             specs_hide: Vec::new(),
             specs_compare: true,
+            several_computers: Several::Turns,
             check_updates: true,
             install_updates: true,
             pause_for_games: false,
@@ -684,7 +707,7 @@ mod tests {
     fn the_list_of_known_settings_is_complete() {
         let full = Config {
             client_id: Some("1".into()), icon_base_url: Some("a".into()), specs_url: Some("a".into()), specs_name: Some("a".into()),
-            specs_main: true, specs_hide: vec!["drives".into()], pause_for_games: true, pause_when: vec!["steam".into()],
+            specs_main: true, specs_hide: vec!["drives".into()], several_computers: Several::Only, pause_for_games: true, pause_when: vec!["steam".into()],
             pick: [("gpu".to_owned(), vec!["a".to_owned()])].into(),
             buttons: vec![Button { label: "a".into(), url: "b".into() }],
             ..Config::default()

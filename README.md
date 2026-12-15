@@ -146,6 +146,14 @@ off altogether.
 With fetchcord on several computers, the command's `computer` option lists the
 ones running, and **Default computer** decides which answers a plain `/specs`.
 
+They take turns with the presence too: each shows its cards once, then the
+next one does. When one quits, pauses or goes to sleep, the others carry on.
+**With several computers** in the settings page changes that: **Only this
+computer** keeps the others quiet while this one can show its cards, and
+**Ignore the others** shows its cards all the time. In the config file this
+is `several_computers = "turns"`, `"only"` or `"always"`. Each computer needs
+to be linked and have Discord open.
+
 The relay service is in [service/specs](service/specs), and
 [PRIVACY.md](PRIVACY.md) says exactly what it sees.
 

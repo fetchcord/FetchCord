@@ -215,6 +215,7 @@ const PRIVACY = [
   ["What this service stores", "Nothing about any person or computer. Its database has one row, recording which commands are registered with Discord. There is no list of linked accounts and no log of commands."],
   ["Linking", "You sign in to Discord once. The service learns your Discord account ID, discards Discord's access token, and hands your FetchCord a signed pass that is kept only on your computer."],
   ["While FetchCord runs", "FetchCord keeps one connection open to this service. The service holds it in memory with the name you gave the computer. When FetchCord stops, that is gone."],
+  ["With several computers", "Your linked computers take turns with the presence. They tell this service when they are ready, done or stopping, and it answers whose turn it is. The cards themselves are not sent."],
   ["When you type /specs", "Discord tells this service which account ran the command. The service passes a one-time reply address to your FetchCord, which reads the hardware and posts the card to Discord itself. Hardware details do not pass through this service."],
   ["When someone uses /specs-compare", "The person asked gets buttons only they can use. Nothing is read from either computer until they press Compare. Then both FetchCord installs send their card to this service, which holds the two in memory for the moment it takes to build one message, and keeps nothing. This is the only time hardware details pass through this service, and each person can switch it off in FetchCord."],
   ["Others involved", "The posted card is a Discord message, covered by Discord's privacy policy. The service runs on Cloudflare Workers, which like any host sees the IP addresses of connections."],
@@ -278,7 +279,7 @@ async function post(interaction, asker, other, env) {
   const [mine, theirs] = await Promise.all([ask(asker), ask(other)]);
   console.log(`comparison: ${[mine, theirs].filter(got => got.card).length} of 2 cards arrived`);
   const missing = [[asker, mine], [other, theirs]].filter(([, got]) => !got.card).map(([id, got]) => got.offline
-    ? `<@${id}> no longer has rigcord running.`
+    ? `<@${id}> no longer has FetchCord running.`
     : `The FetchCord of <@${id}> did not answer. Is that computer awake? Comparing also needs an up-to-date FetchCord with **Allow comparisons** on.`);
   const body = missing.length
     ? { content: missing.join("\n"), components: [], allowed_mentions: { parse: [] } }
