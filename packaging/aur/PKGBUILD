@@ -1,6 +1,6 @@
 # Maintainer: nyannoying1337 <17437302+nyannoying1337@users.noreply.github.com>
 pkgname=fetchcord
-pkgver=4.1.0
+pkgver=4.2.1
 pkgrel=1
 pkgdesc="Show your system information as Discord Rich Presence"
 arch=('x86_64' 'aarch64')
@@ -13,7 +13,7 @@ optdepends=('fastfetch: fuller hardware detection'
 # The C parts of the TLS library do not link with makepkg's LTO flags.
 options=('!lto')
 source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")
-sha256sums=('267123551d6e688153fe8ac3c42882f7e764ce85093ee1dc32d3f9cefd89fb71')
+sha256sums=('3aacb46ef3bb159bb3027f3bcd5881d58e58f44b07dfae2cebaaa42643ab138d')
 
 prepare() {
   cd "$pkgname-$pkgver"
