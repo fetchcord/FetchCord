@@ -1,6 +1,6 @@
 [package]
 name = "fetchcord"
-version = "4.2.0"
+version = "4.2.1"
 default-run = "fetchcord"
 edition.workspace = true
 license.workspace = true
