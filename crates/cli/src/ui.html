@@ -161,9 +161,9 @@
   .det .pick .opt input { width: 14px; height: 14px; margin: 0; flex: none; accent-color: var(--accent); }
   .det .pick .opt.virt span { color: var(--muted); }
   .det .pick em { font-style: normal; font-size: 11px; color: var(--faint); border: 1px solid var(--line); border-radius: 4px; padding: 0 5px; flex: none; }
-  .rows { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px 14px; font-size: 13px; }
-  .rows label { display: flex; align-items: center; gap: 8px; cursor: pointer; }
-  .rows input { width: 14px; height: 14px; margin: 0; accent-color: var(--accent); }
+  .ticks { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px 14px; font-size: 13px; }
+  .ticks label { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+  .ticks input { width: 14px; height: 14px; margin: 0; accent-color: var(--accent); }
   .rail .newer { display: block; margin: 14px 8px 0; padding: 10px 12px; border: 1px solid var(--accent); border-radius: 8px; text-decoration: none; color: inherit; font-size: 12px; }
   .rail .newer strong { display: block; font-size: 13px; margin-bottom: 2px; }
   .rail .newer span { color: var(--muted); }
@@ -595,7 +595,7 @@ function pageConnection() {
         h("span", { className: "switch" }, h("input", { type: "checkbox", checked: cfg.specs_main, "aria-label": "Answer a plain /specs from this computer",
           onchange: e => { cfg.specs_main = e.target.checked; changed(); } }), h("i"))),
       share.available && share.state === "linked" && item("Rows on the card", "Untick anything you would rather not post, such as drive paths or the mainboard.",
-        h("div", { className: "rows" }, state.card_rows.map(row => h("label", {},
+        h("div", { className: "ticks" }, state.card_rows.map(row => h("label", {},
           h("input", { type: "checkbox", checked: !cfg.specs_hide.includes(row), onchange: e => {
             cfg.specs_hide = e.target.checked ? cfg.specs_hide.filter(r => r !== row) : [...cfg.specs_hide, row]; changed(); } }),
           row[0].toUpperCase() + row.slice(1))))),
