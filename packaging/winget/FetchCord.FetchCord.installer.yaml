@@ -1,15 +1,15 @@
 PackageIdentifier: FetchCord.FetchCord
-PackageVersion: 4.1.0
+PackageVersion: 4.2.1
 InstallerType: zip
 NestedInstallerType: portable
 NestedInstallerFiles:
-- RelativeFilePath: fetchcord-v4.1.0-x86_64-pc-windows-msvc\fetchcord-app.exe
+- RelativeFilePath: fetchcord-v4.2.1-x86_64-pc-windows-msvc\fetchcord-app.exe
   PortableCommandAlias: fetchcord-app
-- RelativeFilePath: fetchcord-v4.1.0-x86_64-pc-windows-msvc\fetchcord.exe
+- RelativeFilePath: fetchcord-v4.2.1-x86_64-pc-windows-msvc\fetchcord.exe
   PortableCommandAlias: fetchcord
 Installers:
 - Architecture: x64
-  InstallerUrl: https://github.com/fetchcord/FetchCord/releases/download/v4.1.0/fetchcord-v4.1.0-x86_64-pc-windows-msvc.zip
-  InstallerSha256: 815EB15449F659F6C2ED587015FA948E565DC878CD3EF74BDBA0A43468CD6DDA
+  InstallerUrl: https://github.com/fetchcord/FetchCord/releases/download/v4.2.1/fetchcord-v4.2.1-x86_64-pc-windows-msvc.zip
+  InstallerSha256: 8865106E9AC954DB5EA7C747025AD6C972594BC72FB1ACE8FFA92B7B0D2CDDE1
 ManifestType: installer
 ManifestVersion: 1.6.0
