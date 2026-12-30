@@ -1,0 +1,86 @@
+namespace bloodcord
+
+fn connect() -> u64 needs { Win } {
+    for i in 0..10 {
+        let path = std.bytes.of_str("\\\\.\\pipe\\discord-ipc-$i")
+        path.push(0)
+        // GENERIC_READ | GENERIC_WRITE, OPEN_EXISTING, anonymous impersonation level.
+        let h = Win.open(path, 0xc0000000, 0, 0, 3, 0x100000, 0)
+        if h != std.u64.MAX { return h }
+    }
+    0
+}
+
+fn send(h: u64, op: u32, body: str) -> bool needs { Win } {
+    if body.len() > 1048576 { return false }
+    let frame = std.bytes.Bytes.new()
+    frame.push_u32_le(op)
+    frame.push_u32_le(body.len().to_u32())
+    frame.push_str(body)
+    let size = frame.len().to_u32()
+    let done: u32 = 0
+    Win.write(h, frame.view_of(), size, mut done, 0) != 0 && done == size
+}
+
+fn receive(h: u64, size: u64) -> Vec<u8> needs { Win } {
+    let data = Vec.filled<u8>(size, 0)
+    loop (pos: u64 = 0) {
+        if pos == size { break }
+        let done: u32 = 0
+        if Win.read(h, mut data.items.slice_mut(pos, size), (size - pos).to_u32(), mut done, 0) == 0 || done == 0 {
+            return Vec.new<u8>()
+        }
+        continue(pos + done.to_u64())
+    }
+    data
+}
+
+fn reply(input: u64, output: u64, nonce: str) -> bool needs { Win } {
+    loop {
+        let header = receive(input, 8)
+        if header.len() != 8 { return false }
+        let op = std.bytes.load_u32_le(header, 0)
+        let size = std.bytes.load_u32_le(header, 4).to_u64()
+        if size > 1048576 { return false }
+        let payload = receive(input, size)
+        if payload.len() != size { return false }
+        let body = std.text.from_utf8(payload) ?? ""
+        if op == 3 {
+            if !send(output, 4, body) { return false }
+        } else if op == 1 {
+            let msg = std.json.Cursor.new(payload)
+            let event = msg.str_or("evt", "") ?? ""
+            if event == "ERROR" { return false }
+            if nonce.is_empty() && event == "READY" { return true }
+            if !nonce.is_empty() && (msg.str_or("nonce", "") ?? "") == nonce { return true }
+        } else if op != 4 { return false }
+        continue
+    }
+}
+
+fn handshake(h: u64) -> bool needs { Win } {
+    send(h, 0, r#"{"v":1,"client_id":"1581139672741191713"}"#) && reply(h, h, "")
+}
+
+fn live(mut s: Snapshot) needs { Win, std.sys.Stdio } {
+    let h = connect()
+    if h == 0 {
+        std.sys.Stdio.eprintln("No Discord pipe available. Start Discord desktop first.")
+        return
+    }
+    defer Win.close(h)
+    if !handshake(h) {
+        std.sys.Stdio.eprintln("Discord handshake failed.")
+        return
+    }
+    loop {
+        s.ram = ram()
+        if !send(h, 1, request(s)) || !reply(h, h, "blood-${s.turn}") {
+            std.sys.Stdio.eprintln("Discord disconnected or rejected the update.")
+            return
+        }
+        Win.sleep(15000)
+        s.turn = s.turn + 1
+        continue
+    }
+}

@@ -1,5 +1,10 @@
 Package {
     name: "bloodcord"
-    version: "0.1.0"
+    version: "0.2.0"
     entry: "bloodcord.main"
+    ffi: Ffi {
+        symbols: ["GetCurrentProcessId", "Sleep", "GlobalMemoryStatusEx", "EnumDisplayDevicesA", "RegGetValueA", "CreateFileA", "CloseHandle", "ReadFile", "WriteFile", "CreateNamedPipeA", "FindFirstFileA", "FindNextFileA", "FindClose", "GetModuleFileNameA"]
+        windows: Link { libs: ["kernel32", "user32", "advapi32"] }
+    }
+    deps: [Dep { name: "regex", source: .Blood }]
 }

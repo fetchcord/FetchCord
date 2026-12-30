@@ -1,0 +1,74 @@
+namespace bloodcord
+
+extern service Catalog {
+    fn module(h: u64, @ptr mut path: [u8], size: u32) -> u32 = "GetModuleFileNameA"
+    fn first(@ptr path: [u8], @ptr mut entry: [u8]) -> u64 = "FindFirstFileA"
+    fn next(h: u64, @ptr mut entry: [u8]) -> i32 = "FindNextFileA"
+    fn close(h: u64) -> i32 = "FindClose"
+}
+
+fn matches(pattern: str, name: str) -> bool fails { regex.Refused } {
+    let m = regex.Matcher.compile(pattern, regex.CompileOptions {})?
+    regex.is_match(m, name)
+}
+
+// Read the single-line, single-quoted match arrays used by the hardware DB.
+fn entry_icon(raw: str, name: str, mut best: i64) -> str {
+    let priority: i64 = 0
+    let icon = ""
+    let patterns = ""
+    for row in raw.lines() {
+        if row.starts_with("priority = ") { priority = std.num.parse_i64(row[11..row.len()].trim()) ?? 0 }
+        if row.starts_with("match = ") { patterns = row.clone() }
+        if row.starts_with("icon = ") {
+            let parts = row.split("\"")
+            if parts.len() >= 3 { icon = parts[1].clone() }
+        }
+    }
+    if priority <= best || !icon.ends_with(".png") || icon.contains("/") || icon.contains("\\") { return "" }
+    let parts = patterns.split("'")
+    for i in 0..parts.len() {
+        if i % 2 == 1 && (matches(parts[i], name) ?? false) {
+            best = priority
+            return icon
+        }
+    }
+    ""
+}
+
+fn lookup(group: str, name: str, fallback: str) -> str needs { Catalog, std.sys.Fs } {
+    if name.is_empty() { return fallback.clone() }
+    let path = Vec.filled<u8>(1024, 0)
+    let n = Catalog.module(0, mut path, 1024)
+    if n == 0 || n >= 1024 { return fallback.clone() }
+    let dir = std.path.parent(string_at(path, 0, 1024).replace("\\", "/")) ?? ""
+    if dir.is_empty() { return fallback.clone() }
+    let root = "$dir/../db/$group"
+    let glob = std.bytes.of_str("$root/*.toml")
+    glob.push(0)
+    // WIN32_FIND_DATAA.cFileName starts at offset 44.
+    let entry = Vec.filled<u8>(320, 0)
+    let h = Catalog.first(glob, mut entry)
+    if h == std.u64.MAX { return fallback.clone() }
+    defer Catalog.close(h)
+    let best: i64 = -1000
+    let result = fallback.clone()
+    let lower = std.text.lower(name)
+    loop {
+        let file = string_at(entry, 44, 304)
+        let raw = std.sys.Fs.read_text("$root/$file") ?? ""
+        let found = entry_icon(raw, lower, mut best)
+        if !found.is_empty() { result = "https://fetchcord.org/FetchCord/icons/$group/$found" }
+        if Catalog.next(h, mut entry) == 0 { break }
+        continue
+    }
+    result
+}
+
+test "hardware rule priority and alternate patterns" {
+    let best: i64 = -1000
+    let raw = "match = ['amd', '\\bradeon\\b']\nicon = \"amd.png\"\npriority = 1"
+    assert entry_icon(raw, "radeon rx", mut best) == "amd.png"
+    assert best == 1
+    assert entry_icon("match = ['rx']\nicon = \"other.png\"", "radeon rx", mut best) == ""
+}

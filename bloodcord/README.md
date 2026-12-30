@@ -1,31 +1,32 @@
 # BloodCord
 
-FetchCord in Blood, for fun. Windows x64 prototype. Independent of the Rust build.
+FetchCord in Blood, for fun. A standalone Windows x64 experiment, independent
+of the Rust build. All application code and tests are Blood. The executable
+calls Win32 directly and needs no shell, Fastfetch or background helper.
 
-Use PowerShell 7, Blood 0.0.28 and a working Windows Blood toolchain
-(Clang with lld-link, MSVC and the Windows SDK). From this directory:
+From this directory with Blood 0.0.28, Clang, lld-link, MSVC and the Windows SDK:
 
-```powershell
+```text
 blood check
 blood test
 blood build -o bloodcord.exe
-./test-ipc.ps1
-./run.ps1
+.\bloodcord.exe --dry-run
 ```
 
-The preview prints one rotation locally. The smoke test uses a private mock pipe.
-Neither connects to Discord.
+Running without arguments also previews the JSON locally. Tests use a
+private mock pipe and never contact Discord.
 
-To display your OS, processor, first GPU and RAM usage on your profile,
+To publish your Windows edition, CPU, primary display adapter and RAM usage,
 start Discord desktop, stop any other FetchCord instance and run
-`./run.ps1 -Live`. Ctrl+C stops it. Restart after a Discord disconnect.
+`.\bloodcord.exe --live`. Ctrl+C stops it. Restart after a disconnect.
+Hardware is detected once and memory is refreshed every 15 seconds.
 
-Blood takes one JSON snapshot on stdin and generates a SET_ACTIVITY request.
-It selects the card, handles missing GPUs, limits text length and serializes
-the payload. PowerShell supplies Windows CIM data, matches simple patterns
-in the repo's db entries, and handles the timer and Discord named pipe.
-Memory refreshes every 15 seconds. Hardware names are read once at startup.
+The executable uses the project's public app ID and hosted icon URLs.
+It reads simple single-line hardware match arrays from the sibling
+`../db` directory relative to the executable. It falls back to built-in
+vendor and Windows icons when copied out on its own.
 
-This experiment uses the project's public app ID and hosted icon URLs.
-It doesn't read your regular FetchCord settings or privacy overrides.
-There is no tray, /specs, multi-machine coordination or automatic reconnect.
+This prototype does not read your FetchCord settings or privacy overrides.
+It omits tray integration, /specs, multi-machine coordination and reconnects.
+Windows ANSI API strings that are invalid UTF-8 may fall back to generic
+labels or missing artwork.

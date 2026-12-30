@@ -45,13 +45,30 @@ fn request(s: Snapshot) -> str {
     })
 }
 
-pub fn main() needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed, std.json.Bad } {
-    let input = std.sys.Stdio.read_all_bytes(65536)?.to_str()?
-    let s = std.json.decode<Snapshot>(input)?
-    std.sys.Stdio.write_out(request(s))?
+pub fn main() fails { std.sys.IoError } {
+    provide { std.sys.Host, Win, Catalog } {
+        let args = std.os.args()
+        let s = detect()
+        s.os_icon = lookup("os", s.os, s.os_icon)
+        s.cpu_icon = lookup("cpu", s.cpu, s.cpu_icon)
+        s.gpu_icon = lookup("gpu", s.gpu, s.gpu_icon)
+        if args.len() == 1 && args[0] == "--live" {
+            live(mut s)
+            return
+        }
+        if !args.is_empty() && !(args.len() == 1 && args[0] == "--dry-run") {
+            std.sys.Stdio.eprintln("usage: bloodcord [--dry-run | --live]")
+            return
+        }
+        let count: u64 = if s.gpu.is_empty() { 2 } else { 3 }
+        for i in 0..count {
+            s.turn = i
+            std.sys.Stdio.write_out("${request(s)}\n")?
+        }
+    }
 }
 
-fn sample(turn: u64, gpu: str) -> Snapshot {
+priv fn sample(turn: u64, gpu: str) -> Snapshot {
     Snapshot { os: "Windows", cpu: "Ryzen", gpu: gpu.clone(), ram: "4 / 16 GiB",
         os_icon: "os", cpu_icon: "cpu", gpu_icon: "gpu", pid: 42, turn }
 }

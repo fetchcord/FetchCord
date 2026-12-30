@@ -1,0 +1,49 @@
+namespace bloodcord
+
+extern service Mock {
+    fn server(@ptr path: [u8], mode: u32, flags: u32, instances: u32, out_size: u32, in_size: u32, timeout: u32, sa: u64) -> u64 = "CreateNamedPipeA"
+}
+
+test "private Discord pipe handles handshake, ping, updates and rejection" {
+    provide { Win, Mock } {
+        let path = std.bytes.of_str("\\\\.\\pipe\\bloodcord-test-${Win.pid()}")
+        path.push(0)
+        let server = Mock.server(path, 0x80003, 8, 1, 65536, 65536, 0, 0)
+        assert server != std.u64.MAX
+        defer Win.close(server)
+        let client = Win.open(path, 0xc0000000, 0, 0, 3, 0x100000, 0)
+        assert client != std.u64.MAX
+        defer Win.close(client)
+        assert send(server, 3, "ping")
+        assert send(server, 1, r#"{"evt":"READY"}"#)
+        assert handshake(client)
+        let hello = receive(server, 8)
+        assert std.bytes.load_u32_le(hello, 0) == 0
+        let body = receive(server, std.bytes.load_u32_le(hello, 4).to_u64())
+        assert std.json.Cursor.new(body).field("v")?.as_u64()? == 1
+        let pong = receive(server, 12)
+        assert std.bytes.load_u32_le(pong, 0) == 4
+        assert std.text.from_utf8(pong.slice(8, 12))? == "ping"
+        assert send(client, 1, request(sample(0, "")))
+        let header = receive(server, 8)
+        assert std.bytes.load_u32_le(header, 0) == 1
+        let data = receive(server, std.bytes.load_u32_le(header, 4).to_u64())
+        let req = std.json.decode<Request>(std.text.from_utf8(data)?)?
+        assert req.cmd == "SET_ACTIVITY"
+        assert send(server, 1, r#"{"evt":null,"nonce":"other"}"#)
+        assert send(server, 1, r#"{"evt":null,"nonce":"blood-0"}"#)
+        assert reply(client, client, req.nonce)
+        assert send(server, 1, r#"{"evt":"ERROR","nonce":"blood-1"}"#)
+        assert !reply(client, client, "blood-1")
+    }
+}
+
+test "native hardware snapshot" {
+    provide { Win } {
+        let s = detect()
+        assert s.pid > 0
+        assert !s.cpu.is_empty()
+        assert s.ram.contains("GiB")
+        assert gib(1610612736) == "1.5"
+    }
+}
