@@ -1,0 +1,79 @@
+namespace bloodcord
+
+@derive(std.Json)
+struct Snapshot {
+    os: str, cpu: str, gpu: str, ram: str,
+    os_icon: str, cpu_icon: str, gpu_icon: str,
+    pid: u64, turn: u64
+}
+
+@derive(std.Json)
+struct Assets { large_image: str, large_text: str }
+
+@derive(std.Json)
+struct Activity { details: str, state: str, assets: Assets }
+
+@derive(std.Json)
+struct Args { pid: u64, activity: Activity }
+
+@derive(std.Json)
+struct Request { cmd: str, nonce: str, args: Args }
+
+fn line(s: str) -> str {
+    if s.len() <= 128 { return s.clone() }
+    let end = s.floor_char_boundary(125)
+    "${s[0..end]}..."
+}
+
+fn card(s: Snapshot) -> Activity {
+    let count: u64 = if s.gpu.is_empty() { 2 } else { 3 }
+    let n = s.turn % count
+    let title = if n == 0 { s.os.clone() } else if n == 1 { s.cpu.clone() } else { s.gpu.clone() }
+    let icon = if n == 0 { s.os_icon.clone() } else if n == 1 { s.cpu_icon.clone() } else { s.gpu_icon.clone() }
+    let label = if n == 0 { "Operating system" } else if n == 1 { "Processor" } else { "Graphics" }
+    Activity {
+        details: line(title),
+        state: line("RAM · ${s.ram}"),
+        assets: Assets { large_image: if icon.is_empty() { s.os_icon.clone() } else { icon }, large_text: label }
+    }
+}
+
+fn request(s: Snapshot) -> str {
+    std.json.encode(Request {
+        cmd: "SET_ACTIVITY", nonce: "blood-${s.turn}",
+        args: Args { pid: s.pid, activity: card(s) }
+    })
+}
+
+pub fn main() needs { std.sys.Stdio } fails { std.sys.IoError, std.Malformed, std.json.Bad } {
+    let input = std.sys.Stdio.read_all_bytes(65536)?.to_str()?
+    let s = std.json.decode<Snapshot>(input)?
+    std.sys.Stdio.write_out(request(s))?
+}
+
+fn sample(turn: u64, gpu: str) -> Snapshot {
+    Snapshot { os: "Windows", cpu: "Ryzen", gpu: gpu.clone(), ram: "4 / 16 GiB",
+        os_icon: "os", cpu_icon: "cpu", gpu_icon: "gpu", pid: 42, turn }
+}
+
+test "rotate with matching artwork" {
+    assert card(sample(0, "Radeon")).details == "Windows"
+    assert card(sample(1, "Radeon")).assets.large_image == "cpu"
+    assert card(sample(2, "Radeon")).details == "Radeon"
+    assert card(sample(3, "Radeon")).details == "Windows"
+}
+
+test "skip missing GPU" {
+    assert card(sample(2, "")).details == "Windows"
+}
+
+test "round trip JSON" {
+    let r = std.json.decode<Request>(request(sample(2, "A \"GPU\"")))?
+    assert r.args.pid == 42
+    assert r.args.activity.details == "A \"GPU\""
+}
+
+test "truncate on a UTF-8 boundary" {
+    let prefix = "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+    assert line("${prefix}🚀more") == "${prefix}..."
+}

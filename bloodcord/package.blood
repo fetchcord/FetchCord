@@ -1,0 +1,5 @@
+Package {
+    name: "bloodcord"
+    version: "0.1.0"
+    entry: "bloodcord.main"
+}
