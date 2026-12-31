@@ -1,0 +1,172 @@
+namespace bloodcord
+
+fn app_for(c: Cycle, cfg: Settings, icons: Map<str,str>) -> str {
+    if cfg.legacy {
+        let id = icons.get("legacy-${c.large}") ?? ""
+        if !id.is_empty() { return id }
+    }
+    cfg.app.clone()
+}
+
+fn activity(c: Cycle, cfg: Settings, values: Map<str,str>, icons: Map<str,str>, boot: u64) -> str {
+    let details = expand(c.details, values)
+    let state = expand(c.state, values)
+    if details.is_empty() && state.is_empty() { return "" }
+    let obj = Map.new<str,str>()
+    if !details.is_empty() { obj.insert("details", details.clone()) }
+    if !state.is_empty() { obj.insert("state", state.clone()) }
+    let json = std.json.encode(obj)
+    let legacy = app_for(c,cfg,icons) != cfg.app
+    let display: u64 = if legacy { 0 } else if details.is_empty() { 1 } else { 2 }
+    let result = "${json[0..json.len()-1]},\"status_display_type\":$display"
+    let assets = Map.new<str,str>()
+    for field in [c.large.clone(), c.small.clone()] {
+        let value = values.get(field) ?? ""
+        if field.is_empty() || value.is_empty() { continue }
+        let prefix = if assets.len() == 0 { "large" } else { "small" }
+        let url = icons.get(field) ?? ""
+        let full = if legacy && prefix == "large" { "big" } else if url.is_empty() { "${cfg.base}icons/generic/$field.png" } else { url.replace("https://fetchcord.org/FetchCord/", cfg.base) }
+        assets.insert("${prefix}_image", full.clone())
+        assets.insert("${prefix}_text", line(value))
+    }
+    if assets.len() > 0 { result.push(",\"assets\":${std.json.encode(assets)}") }
+    if cfg.elapsed && boot > 0 { result.push(",\"timestamps\":{\"start\":$boot}") }
+    let buttons = Vec.new<str>()
+    if !cfg.label1.is_empty() { buttons.push("{\"label\":${std.json.encode(cfg.label1)},\"url\":${std.json.encode(cfg.url1)}}") }
+    if !cfg.label2.is_empty() { buttons.push("{\"label\":${std.json.encode(cfg.label2)},\"url\":${std.json.encode(cfg.url2)}}") }
+    let links = std.text.join(buttons,",")
+    if !links.is_empty() { result.push(",\"buttons\":[$links]") }
+    result.push("}")
+    result
+}
+
+fn payload(pid: u64, nonce: str, body: str) -> str {
+    "{\"cmd\":\"SET_ACTIVITY\",\"nonce\":${std.json.encode(nonce)},\"args\":{\"pid\":$pid,\"activity\":$body}}"
+}
+
+fn artwork(values: Map<str,str>, index: str) -> Map<str,str> needs { Catalog, std.sys.Fs } {
+    let icons = Map.new<str,str>()
+    for key in "os cpu gpu de wm chassis terminal host shell".split(" ") {
+        let name = values.get(key) ?? ""
+        if name.is_empty() { continue }
+        let logo = if name.contains("Windows 11") { "windows-11" } else if name.contains("Windows 10") { "windows-10" } else { "windows" }
+        let fallback = if key == "os" && name.contains("Windows") { "https://fetchcord.org/FetchCord/icons/os/$logo.png" }
+            else if key == "gpu" || key == "cpu" { icon(key,name) } else { "" }
+        let hit = indexed(index,key,name) ?? ("","")
+        let path = if hit.0.is_empty() { lookup(key,name,fallback) } else { hit.0.clone() }
+        if path.is_empty() && !hit.1.is_empty() { icons.insert("legacy-$key",hit.1.clone()) }
+        icons.insert(key.clone(),path.clone())
+    }
+    icons
+}
+
+struct Session {
+    h: u64 = 0, app: str = "", index: u64 = 0, due: u64 = 0, deadline: u64 = 0,
+    waiting: str = "", status: str = "Preview only", enabled: bool = false,
+    check: u64 = 0, pause: str = "", last: u64 = 0
+}
+
+fn disconnect(mut run: Session, status: str, delay: u64) needs { Win, System } {
+    if run.h != 0 { let _ = Win.close(run.h) }
+    run.h = 0
+    run.status = status.clone()
+    run.due = System.ticks() + delay
+    run.deadline = 0
+    run.waiting = ""
+}
+
+// Poll complete byte-mode pipe frames without blocking the window on Discord.
+fn poll(mut run: Session) -> bool needs { Win } {
+    let header = Vec.filled<u8>(8,0)
+    let n: u32 = 0
+    let available: u32 = 0
+    if Win.peek(run.h, mut header, 8, mut n, mut available, 0) == 0 { return false }
+    if n < 8 { return true }
+    let size = std.bytes.load_u32_le(header,4).to_u64()
+    if size > 1048576 { return false }
+    if available.to_u64() < 8 + size { return true }
+    let op = std.bytes.load_u32_le(header,0)
+    if receive(run.h,8).len() != 8 { return false }
+    let data = receive(run.h,size)
+    if data.len() != size { return false }
+    if op == 3 { return send(run.h,4,std.text.from_utf8(data) ?? "") }
+    if op != 1 { return op == 4 }
+    let msg = std.json.Cursor.new(data)
+    let event = msg.str_or("evt","") ?? ""
+    if event == "ERROR" { return false }
+    if run.deadline != 0 {
+        if run.waiting.is_empty() {
+            if event == "READY" { run.deadline = 0 }
+        } else if (msg.str_or("nonce","") ?? "") == run.waiting {
+            run.deadline = 0
+            run.status = "Live   /   Card ${run.index}"
+        }
+    }
+    true
+}
+
+fn hello(id: str) -> str {
+    "{\"v\":1,\"client_id\":${std.json.encode(id)}}"
+}
+
+fn tick(mut run: Session, cfg: Settings, values: Map<str,str>, icons: Map<str,str>) needs { System, Win } {
+    if !run.enabled { return }
+    let t = System.ticks()
+    if t >= run.check {
+        run.check = t + 3000
+        run.pause = pause_reason(cfg)
+    }
+    if !run.pause.is_empty() {
+        if run.h != 0 || t >= run.due { disconnect(mut run, "Paused for ${run.pause}", 1000) }
+        return
+    }
+    if run.h != 0 && (!poll(mut run) || (run.deadline != 0 && t >= run.deadline)) {
+        disconnect(mut run, "Discord disconnected or rejected a card. Retrying…", 15000)
+        return
+    }
+    if t < run.due || run.deadline != 0 { return }
+    for i in 0..cfg.cards.len() {
+        let pos = run.index % cfg.cards.len()
+        let card = cfg.cards[pos]
+        let body = activity(card,cfg,values,icons,now() - t/1000)
+        if body.is_empty() { run.index = pos + 1
+            continue }
+        let app = app_for(card,cfg,icons)
+        if run.h != 0 && run.app != app { disconnect(mut run,"Changing application…",0) }
+        if run.h == 0 {
+            run.h = connect()
+            run.app = app.clone()
+            if run.h == 0 || !send(run.h,0,hello(app)) {
+                disconnect(mut run, "Waiting for Discord…", 5000)
+                return
+            }
+            run.status = "Connecting…"
+            run.deadline = t + 10000
+            return
+        }
+        run.index = pos + 1
+        run.waiting = "blood-$t"
+        if !send(run.h,1,payload(Win.pid().to_u64(),run.waiting,body)) {
+            disconnect(mut run,"Send failed. Retrying…",15000)
+            return
+        }
+        run.deadline = t + 10000
+        run.last = t
+        run.due = t + card.seconds * 1000
+        return
+    }
+    disconnect(mut run,"No visible cards. Check fields.",15000)
+}
+
+test "buttons, timestamps and hidden large icon" {
+    let cfg = defaults()
+    cfg.label1 = "A \"link\""
+    cfg.url1 = "https://example.com"
+    let v = Map.new<str,str>()
+    v.insert("gpu","Arc")
+    let data = activity(cfg.cards[1], cfg, v, Map.new<str,str>(), 123)
+    let msg = std.json.Cursor.new(data)
+    assert msg.field("assets")?.field("large_text")?.as_str()? == "Arc"
+    assert msg.field("buttons")?.index(0)?.field("label")?.as_str()? == cfg.label1
+    assert msg.field("timestamps")?.field("start")?.as_u64()? == 123
+}

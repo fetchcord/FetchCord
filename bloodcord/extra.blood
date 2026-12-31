@@ -1,0 +1,133 @@
+namespace bloodcord
+
+fn fetch(binary: str) -> str needs { std.sys.Process } fails { std.sys.IoError, std.sys.Nonzero } {
+    let args = Vec.new<str>()
+    for a in [binary.clone(),"--format","json","--structure","OS:Kernel:CPU:GPU:Packages:Shell:Terminal:DE:WM:Font:Host:Board:Chassis:Display:Battery"] { args.push(a.clone()) }
+    let output = std.sys.Process.run(std.sys.argv_command(args))?
+    output.stdout.clone()
+}
+
+fn parse_fetch(data: str, mut values: Map<str,str>) fails { std.json.Bad } {
+    let source = std.json.Cursor.new(data)
+    loop {
+        match source.next_elem()? {
+            .None => break
+            .Some(item) => {
+                let key = std.text.lower(item.str_or("type","") ?? "")
+                let result = item.field("result") ?? item
+                let mut_value = result.str_or("prettyName","") ?? ""
+                if mut_value.is_empty() { mut_value = result.str_or("name","") ?? "" }
+                if key == "packages" {
+                    let tally = result.u64_or("all",0) ?? 0
+                    if tally > 0 { mut_value = "$tally" }
+                }
+                if key == "font" { mut_value = result.str_or("display","") ?? "" }
+                if key == "gpu" || key == "display" {
+                    let list = Vec.new<str>()
+                    let items = result
+                    loop {
+                        match items.next_elem()? {
+                            .None => break
+                            .Some(entry) => {
+                                if key == "gpu" {
+                                    let gpu = entry.str_or("name","") ?? ""
+                                    if !gpu.is_empty() { list.push(gpu.clone()) }
+                                    let temp = entry.f64_or("temperature",-1.0) ?? -1.0
+                                    let load = entry.f64_or("coreUsage",-1.0) ?? -1.0
+                                    if temp > 0.0 { values.insert("gpu-temp","$temp °C") }
+                                    if load >= 0.0 { values.insert("gpu-usage","$load%") }
+                                    let mem = (entry.field("memory") ?? entry).field("dedicated") ?? entry
+                                    let total = mem.u64_or("total",0) ?? 0
+                                    let used = mem.u64_or("used",0) ?? 0
+                                    if total > 0 && total < 1099511627776 && used <= total {
+                                        values.insert("gpu-memory","${gib(used)} / ${gib(total)} GiB")
+                                    }
+                                } else {
+                                    let width = entry.u64_or("width",0) ?? 0
+                                    let height = entry.u64_or("height",0) ?? 0
+                                    if width > 0 && height > 0 { list.push("$width × $height") }
+                                }
+                            }
+                        }
+                        continue
+                    }
+                    mut_value = std.text.join(list," · ")
+                }
+                let field = if key == "display" { "resolution" } else if key == "board" { "host" } else { key.clone() }
+                if valid_field(field) && !mut_value.is_empty() { values.insert(field.clone(),mut_value.clone()) }
+            }
+        }
+        continue
+    }
+}
+
+fn probe_extra(cfg: Settings, mut values: Map<str,str>) -> bool needs { std.sys.Process } {
+    if cfg.fastfetch.is_empty() { return true }
+    let data = fetch(cfg.fastfetch) ?? ""
+    if data.is_empty() { return false }
+    try { parse_fetch(data,mut values)?
+        true } catch { _ => false }
+}
+
+fn indexed(index: str, key: str, name: str) -> (str,str) fails { std.json.Bad } {
+    let items = std.json.Cursor.new(index).field("categories")?.field(key)?
+    let lower = std.text.lower(name)
+    let score: i64 = -10000
+    let icon = ""
+    let app = ""
+    loop {
+        match items.next_elem()? {
+            .None => break
+            .Some(entry) => {
+                let priority = entry.i64_or("priority",0) ?? 0
+                let rules = entry.field("match")?.decode<Vec<str>>()?
+                for r in rules {
+                    if priority >= score && r.len() < 512 && (matches(r,lower) ?? false) {
+                        let path = entry.str_or("icon","") ?? ""
+                        let id = entry.str_or("app_id","") ?? ""
+                        if !path.is_empty() && path.starts_with("icons/") && !path.contains("..") {
+                            icon = "https://fetchcord.org/FetchCord/$path"
+                            app = ""
+                            score = priority
+                        } else if allowed(id,"0123456789") && id.len() <= 22 {
+                            app = id.clone()
+                            icon = ""
+                            score = priority
+                        }
+                    }
+                }
+            }
+        }
+        continue
+    }
+    (icon,app)
+}
+
+fn valid_index(data: str) -> bool {
+    let c = std.json.Cursor.new(data)
+    (c.u64_or("version",0) ?? 0) == 1 && !(indexed(data,"os","Windows 11") ?? ("","")).0.is_empty()
+}
+
+fn database(path: str, cfg: Settings, refresh: bool) -> str needs { std.sys.Fs, System, Http } {
+    if !cfg.database { return bundled() }
+    let file = "$path.index"
+    let cached = std.sys.Fs.read_text(file) ?? ""
+    let stamp = std.num.parse_u64(std.sys.Fs.read_text("$file.time") ?? "") ?? 0
+    if refresh && (stamp > now() || now()-stamp >= 86400) {
+        let data = https("fetchcord.org","/FetchCord/index.json","GET","")
+        if valid_index(data) {
+            std.sys.Fs.write_atomic(file,data) ?? ()
+            std.sys.Fs.write_atomic("$file.time","${now()}") ?? ()
+            return data
+        }
+    }
+    if valid_index(cached) { cached } else { bundled() }
+}
+
+test "index and optional Fastfetch" {
+    assert valid_index(bundled())
+    let v = Map.new<str,str>()
+    parse_fetch(r#"[{"type":"Shell","result":{"prettyName":"Nu"}},{"type":"GPU","result":[{"name":"Arc","coreUsage":2.5},{"name":"Other"}]}]"#,mut v)?
+    assert v.get("shell")? == "Nu"
+    assert v.get("gpu")? == "Arc · Other"
+}

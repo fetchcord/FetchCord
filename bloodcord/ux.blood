@@ -1,0 +1,69 @@
+namespace bloodcord
+
+test "gallery, rotation, field insertion and icon selection" {
+    provide { Desk, Paint } {
+        let w = window("BloodCord • Gallery test")
+        defer dispose(w)
+        layout(w)
+        let h = w.h
+        let cfg = defaults()
+        let raw = Map.new<str,str>()
+        raw.insert("cpu","Ryzen")
+        raw.insert("memory-usage","25%")
+        let templates = presets()
+        assert templates.len() == 16
+        show_page(h,6)
+        gallery(h,raw)
+        assert get(h,617).starts_with("System usage")
+        cfg.cards.push(templates[7].clone())
+        assert list_start(5,6) == 1
+        assert list_start(4,5) == 0
+        show_page(h,1)
+        fill_card(h,cfg,5)
+        preview(h,cfg,5,raw)
+        assert get(h,134).starts_with("6.")
+        let input = Desk.child(h,110)
+        let _ = Desk.send(input,177,0,0)
+        insert_value(input,"cpu")
+        assert get(h,110) == "{cpu} up {uptime}"
+        let _ = Desk.send(input,177,0,5)
+        insert_value(input,"gpu")
+        assert get(h,110) == "{gpu} up {uptime}"
+        show_page(h,7)
+        picker(h,112,raw)
+        assert get(h,712).starts_with("Processor")
+        assert get(h,735) == "No icon"
+    }
+}
+
+test "individual field controls and device choices survive switching groups" {
+    provide { Desk, Paint } {
+        let w = window("BloodCord • Field test")
+        defer dispose(w)
+        layout(w)
+        let h = w.h
+        let cfg = defaults()
+        let raw = Map.new<str,str>()
+        raw.insert("cpu","Intel")
+        raw.insert("gpu","Arc")
+        raw.insert("disk","C: · D: · E:")
+        show_page(h,2)
+        detected(h,1,cfg,raw,true)
+        put(h,212,"Custom CPU")
+        mark(h,219,true)
+        read_fields(h,1,mut cfg)
+        let list = devices("disk",cfg,raw)
+        list.picks[1] = false
+        cfg.overrides = replace_rule(cfg.overrides,"disk",device_choice(list))
+        detected(h,0,cfg,raw,true)
+        read_fields(h,0,mut cfg)
+        detected(h,1,cfg,raw,true)
+        read_fields(h,1,mut cfg)
+        assert get(h,212) == "Custom CPU"
+        assert marked(h,219)
+        overrides(mut raw,cfg.overrides)
+        assert raw.get("cpu")? == "Custom CPU"
+        assert raw.get("gpu")? == ""
+        assert raw.get("disk")? == "C: · E:"
+    }
+}

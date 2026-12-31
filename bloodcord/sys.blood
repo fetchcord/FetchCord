@@ -1,0 +1,167 @@
+namespace bloodcord
+
+extern service System {
+    fn erase(@ptr path: [u16]) -> i32 = "DeleteFileW"
+    fn attrs(@ptr path: [u16]) -> u32 = "GetFileAttributesW"
+    fn ticks() -> u64 = "GetTickCount64"
+    fn time(mut value: u64) = "GetSystemTimeAsFileTime"
+    fn metrics(index: i32) -> i32 = "GetSystemMetrics"
+    fn space(@ptr path: [u16], mut available: u64, mut total: u64, mut free: u64) -> i32 = "GetDiskFreeSpaceExW"
+    fn drives() -> u32 = "GetLogicalDrives"
+    fn drive_type(@ptr path: [u16]) -> u32 = "GetDriveTypeW"
+    fn power(@ptr mut info: [u8]) -> i32 = "GetSystemPowerStatus"
+    fn cpu(mut idle: u64, mut kernel: u64, mut user: u64) -> i32 = "GetSystemTimes"
+    fn processes(flags: u32, pid: u32) -> u64 = "CreateToolhelp32Snapshot"
+    fn first(h: u64, @ptr mut data: [u8]) -> i32 = "Process32FirstW"
+    fn next(h: u64, @ptr mut data: [u8]) -> i32 = "Process32NextW"
+    fn module(h: u64, @ptr mut data: [u16], size: u32) -> u32 = "GetModuleFileNameW"
+    fn set(root: u64, @ptr key: [u16], @ptr value: [u16], kind: u32, @ptr bytes: [u16], size: u32) -> i32 = "RegSetKeyValueW"
+    fn remove(root: u64, @ptr key: [u16], @ptr value: [u16]) -> i32 = "RegDeleteKeyValueW"
+}
+
+fn wide(text: str) -> Vec<u16> { std.sys.utf8_to_utf16_nul(text) }
+
+fn executable() -> str needs { System } {
+    let path = Vec.filled<u16>(32768, 0)
+    let n = System.module(0, mut path, 32768).to_u64()
+    std.sys.utf16_slice_to_utf8(path[0..n]) ?? ""
+}
+
+fn set_startup(on: bool) -> bool needs { System } {
+    let key = wide("Software\\Microsoft\\Windows\\CurrentVersion\\Run")
+    let name = wide("BloodCord")
+    if !on {
+        let rc = System.remove(0xffffffff80000001, key, name)
+        return rc == 0 || rc == 2
+    }
+    let value = wide("\"${executable()}\" --background")
+    System.set(0xffffffff80000001, key, name, 1, value, (value.len()*2).to_u32()) == 0
+}
+
+fn program(text: str) -> str {
+    let s = std.text.lower(text.trim())
+    if s.ends_with(".exe") { return s[0..s.len()-4].clone() }
+    s
+}
+
+fn pause_reason(cfg: Settings) -> str needs { Win, System } {
+    if cfg.games {
+        let id = Vec.filled<u8>(4, 0)
+        let size: u32 = 4
+        if Win.reg(0xffffffff80000001, c"Software\\Valve\\Steam", c"RunningAppID", 16, 0, mut id, mut size) == 0 && std.bytes.load_u32_le(id, 0) != 0 { return "Steam game" }
+    }
+    if cfg.pause.is_empty() { return "" }
+    let h = System.processes(2, 0)
+    if h == std.u64.MAX { return "" }
+    defer Win.close(h)
+    let data = Vec.filled<u8>(568, 0)
+    data.put_u32_le(0, 568)
+    let names = cfg.pause.split(",")
+    if System.first(h, mut data) == 0 { return "" }
+    loop {
+        let units = Vec.new<u16>()
+        for i in 0..260 {
+            let unit = std.bytes.load_u16_le(data, 44 + i*2)
+            if unit == 0 { break }
+            units.push(unit)
+        }
+        let name = program(std.sys.utf16_to_utf8(units) ?? "")
+        for p in names {
+            if !name.is_empty() && program(p) == name { return name.clone() }
+        }
+        if System.next(h, mut data) == 0 { break }
+        continue
+    }
+    ""
+}
+
+fn now() -> u64 needs { System } {
+    let t: u64 = 0
+    System.time(mut t)
+    t / 10000000 - 11644473600
+}
+
+struct Usage { idle: u64 = 0, total: u64 = 0 }
+
+fn update_metrics(mut values: Map<str,str>, mut previous: Usage) needs { System, Win } {
+    let idle: u64 = 0
+    let kernel: u64 = 0
+    let user: u64 = 0
+    if System.cpu(mut idle, mut kernel, mut user) != 0 {
+        let total = kernel + user
+        if total > previous.total && idle >= previous.idle {
+            let percent = (idle - previous.idle) * 100 / (total - previous.total)
+            if percent <= 100 { values.insert("cpu-usage", "${100-percent}%") }
+        }
+        previous.total = total
+        previous.idle = idle
+    }
+    let buf = Vec.filled<u64>(8, 0)
+    buf[0] = 64
+    if Win.memory(mut buf) != 0 {
+        values.insert("memory", "${gib(buf[1]-buf[2])} / ${gib(buf[1])} GiB")
+        values.insert("memory-usage", "${(buf[1]-buf[2])*100/buf[1]}%")
+        if buf[3] > buf[1] { values.insert("swap", "${gib(buf[3]-buf[1])} GiB allocated") }
+    }
+    let minutes = System.ticks() / 60000
+    values.insert("uptime", "${minutes/1440}d ${minutes/60%24}h ${minutes%60}m")
+    let power = Vec.filled<u8>(12, 0)
+    if System.power(mut power) != 0 && power[2] <= 100 && power[1] != 128 { values.insert("battery", "${power[2]}%") }
+    let drives = System.drives().to_u64()
+    let letters = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+    let disks = Vec.new<str>()
+    for i in 0..26 {
+        if !std.u64.bit(drives,i) { continue }
+        let drive = "${letters[i..i+1]}:"
+        let path = wide("$drive\\")
+        let available: u64 = 0
+        let total: u64 = 0
+        let free: u64 = 0
+        if System.drive_type(path) == 3 && System.space(path, mut available, mut total, mut free) != 0 {
+            disks.push("$drive ${gib(total-free)} / ${gib(total)} GiB")
+        }
+    }
+    values.insert("disk", std.text.join(disks, " · "))
+}
+
+fn machine(s: Snapshot) -> Map<str,str> needs { Win, System, std.sys.Env } {
+    let v = Map.new<str,str>()
+    v.insert("os", s.os.clone())
+    v.insert("cpu", s.cpu.clone())
+    v.insert("gpu", s.gpu.clone())
+    v.insert("hostname", std.os.env("COMPUTERNAME") ?? "")
+    v.insert("resolution", "${System.metrics(0)} × ${System.metrics(1)}")
+    v.insert("wm", "Desktop Window Manager")
+    v.insert("de", "Windows Explorer")
+    let key = c"SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion"
+    v.insert("kernel", "Windows NT 10.0.${registry(key,c"CurrentBuildNumber")}")
+    let hw = c"HARDWARE\\DESCRIPTION\\System\\BIOS"
+    let board = registry(hw, c"BaseBoardProduct")
+    v.insert("host", if board.is_empty() { registry(hw,c"SystemProductName") } else { board.clone() })
+    let power = Vec.filled<u8>(12,0)
+    v.insert("chassis", if System.power(mut power) != 0 && power[1] != 128 && power[1] != 255 { "Laptop" } else { "Desktop" })
+    let buf = Vec.filled<u8>(4,0)
+    let size: u32 = 4
+    if Win.reg(0xffffffff80000002,key,c"InstallDate",16,0,mut buf,mut size) == 0 {
+        let start = std.bytes.load_u32_le(buf,0).to_u64()
+        if now() > start { v.insert("install-age", "${(now()-start)/86400} days") }
+    }
+    if !(std.os.env("WT_SESSION") ?? "").is_empty() { v.insert("terminal", "Windows Terminal") }
+    v
+}
+
+test "Windows probe and process pause" {
+    provide { System, Win, std.sys.Host } {
+        let cfg = defaults()
+        cfg.pause = "never-running-bloodcord-probe-000.exe"
+        assert pause_reason(cfg) == ""
+        assert program("  Game.EXE") == "game"
+        let snapshot = detect()
+        let vals = machine(snapshot)
+        let usage = Usage {}
+        update_metrics(mut vals, mut usage)
+        assert vals.contains("memory")
+        assert vals.contains("disk")
+        assert !executable().is_empty()
+    }
+}

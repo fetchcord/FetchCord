@@ -1,10 +1,10 @@
 Package {
     name: "bloodcord"
-    version: "0.2.0"
+    version: "0.3.0"
     entry: "bloodcord.main"
     ffi: Ffi {
-        symbols: ["GetCurrentProcessId", "Sleep", "GlobalMemoryStatusEx", "EnumDisplayDevicesA", "RegGetValueA", "CreateFileA", "CloseHandle", "ReadFile", "WriteFile", "CreateNamedPipeA", "FindFirstFileA", "FindNextFileA", "FindClose", "GetModuleFileNameA"]
-        windows: Link { libs: ["kernel32", "user32", "advapi32"] }
+        symbols: ["GetCurrentProcessId", "Sleep", "GlobalMemoryStatusEx", "EnumDisplayDevicesA", "RegGetValueA", "CreateFileA", "CloseHandle", "ReadFile", "WriteFile", "CreateNamedPipeA", "FindFirstFileA", "FindNextFileA", "FindClose", "GetModuleFileNameA" , "PeekNamedPipe", "bloodcord_paint", "DeleteFileW", "GetFileAttributesW", "GetTickCount64", "GetSystemTimeAsFileTime", "GetSystemMetrics", "GetDiskFreeSpaceExW", "GetLogicalDrives", "GetDriveTypeW", "GetSystemPowerStatus", "GetSystemTimes", "CreateToolhelp32Snapshot", "Process32FirstW", "Process32NextW", "GetModuleFileNameW", "RegSetKeyValueW", "RegDeleteKeyValueW", "SendMessageW", "EnableWindow", "SetFocus", "CreateWindowExW", "FindWindowW", "SetForegroundWindow", "IsWindow", "DestroyWindow", "ShowWindow", "GetDlgItem", "SetWindowTextW", "GetWindowTextLengthW", "IsWindowVisible", "GetWindowTextW", "CreateFontW", "DeleteObject", "PeekMessageW", "IsDialogMessageW", "TranslateMessage", "DispatchMessageW", "MsgWaitForMultipleObjects", "MessageBoxW", "LoadIconW", "Shell_NotifyIconW", "FreeConsole", "InitCommonControls", "WinHttpOpen", "WinHttpCloseHandle", "WinHttpSetTimeouts", "WinHttpConnect", "WinHttpOpenRequest", "WinHttpSetOption", "WinHttpSendRequest", "WinHttpReceiveResponse", "WinHttpQueryHeaders", "WinHttpReadData", "WinHttpWebSocketCompleteUpgrade", "WinHttpWebSocketSend", "WinHttpWebSocketReceive", "SetWindowSubclass", "DefSubclassProc", "DwmSetWindowAttribute", "GetStockObject", "SelectObject", "SetDCBrushColor", "SetDCPenColor", "SetTextColor", "SetBkColor", "SetBkMode", "RoundRect", "BeginPaint", "EndPaint", "GetClientRect", "DrawTextW", "GetFocus", "GetParent", "GetPropW", "SetPropW", "InvalidateRect", "SetWindowTheme", "GetModuleHandleW", "FindResourceW", "SizeofResource", "LoadResource", "LockResource", "CreateIconFromResourceEx", "DrawIconEx", "DestroyIcon"]
+        windows: Link { libs: ["kernel32", "user32", "advapi32", "shell32", "gdi32", "comctl32", "winhttp", "dwmapi", "uxtheme"] }
     }
-    deps: [Dep { name: "regex", source: .Blood }]
+    deps: [Dep { name: "regex", source: .Blood }, Dep { name: "toml", source: .Blood }]
 }

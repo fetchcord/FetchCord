@@ -1,4 +1,18 @@
-# FetchCord
+# FetchCord in Blood
+
+> **Windows x64 only · Just an experiment.** This branch tries out a native Windows version of FetchCord written in [Blood](https://github.com/anomalyco/blood).
+
+Arrange your Discord cards, choose which hardware details to show and preview changes in one small Windows app. The settings editor lives inside the EXE.
+
+![Native FetchCord editor with a rotation list, card controls and Discord preview using sample hardware](docs/bloodcord-windows.jpg)
+
+[Build and try the experiment](bloodcord/README.md) · [Go to regular FetchCord](https://github.com/fetchcord/FetchCord/tree/master)
+
+---
+
+# FetchCord 4 (Rust)
+
+The documentation below covers the regular cross-platform app. The Blood experiment has its own [build and usage instructions](bloodcord/README.md).
 
 Show your system information as Discord Rich Presence: distro, CPU, GPU, memory, mainboard, terminal and more, rotating as a set of cards with matching logos.
 

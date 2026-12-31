@@ -1,0 +1,238 @@
+namespace bloodcord
+
+fn group_fields(group: u64) -> Vec<str> {
+    let list = match group {
+        0 => "os kernel hostname uptime install-age"
+        1 => "cpu gpu host disk resolution"
+        2 => "memory memory-usage cpu-usage swap battery"
+        3 => "terminal shell de wm font"
+        _ => "gpu-usage gpu-temp gpu-memory chassis packages"
+    }
+    list.split(" ")
+}
+
+fn field_label(key: str) -> str {
+    match key {
+        "os" => "Windows", "kernel" => "Kernel", "hostname" => "PC name",
+        "uptime" => "Uptime", "install-age" => "Install age", "cpu" => "Processor",
+        "gpu" => "Graphics card", "host" => "Mainboard", "disk" => "Drives",
+        "resolution" => "Displays", "memory" => "Memory", "memory-usage" => "RAM load",
+        "cpu-usage" => "CPU load", "swap" => "Swap", "battery" => "Battery",
+        "terminal" => "Terminal", "shell" => "Shell", "de" => "Desktop",
+        "wm" => "Window manager", "font" => "Font", "gpu-usage" => "GPU load",
+        "gpu-memory" => "Video memory", "gpu-temp" => "GPU temperature",
+        "chassis" => "PC type", "packages" => "Packages", _ => "None"
+    }
+}
+
+fn presets() -> Vec<Cycle> {
+    let list = defaults().cards
+    list.push(cycle("{gpu}","{resolution}","gpu","resolution"))
+    list.push(cycle("{disk} disk","{swap} swap","disk","swap"))
+    list.push(cycle("CPU {cpu-usage} · RAM {memory-usage}","up {uptime}","cpu-usage","memory-usage"))
+    list.push(cycle("{de}","{wm}","de","wm"))
+    list.push(cycle("{packages} packages","{os}","packages","os"))
+    list.push(cycle("Battery {battery}","{host}","battery","chassis"))
+    list.push(cycle("up {uptime}","{kernel}","uptime","kernel"))
+    list.push(cycle("{os} on {hostname}","{host}","os","hostname"))
+    list.push(cycle("GPU {gpu-usage} · {gpu-temp}","VRAM {gpu-memory}","gpu","gpu-usage"))
+    list.push(cycle("Installed {install-age} ago","{os}","os","install-age"))
+    list.push(cycle("","","",""))
+    list
+}
+
+fn preset_names() -> Vec<str> {
+    "System|Processor|Memory|Mainboard|Terminal|Graphics|Storage|System usage|Desktop|Packages|Battery|Uptime|This machine|Graphics usage|Install age|Blank card".split("|")
+}
+
+fn cycle_label(c: Cycle, v: Map<str,str>) -> str {
+    let a = expand(c.details,v)
+    let b = expand(c.state,v)
+    if a.is_empty() && b.is_empty() { return "No visible values" }
+    if a.is_empty() { b } else { a }
+}
+
+fn tile(h: u64, id: u64, name: str, hint: str, image: u64) needs { Desk, Paint } {
+    let c = Desk.child(h,id.to_i32())
+    if Paint.read(c,wide("bc.image")) != image {
+        let _ = Paint.set(c,wide("bc.image"),image)
+        let _ = Paint.refresh(c,0,0)
+    }
+    put(h,id.to_i32(),"$name\t$hint")
+}
+
+fn select_index(h: u64, key: str, id: u64) needs { Desk, Paint } {
+    let last = Paint.read(h,wide(key))
+    if last != id {
+        let _ = Paint.set(h,wide(key),id)
+        if last != 0 { let _ = Paint.refresh(Desk.child(h,last.to_i32()),0,0) }
+        let _ = Paint.refresh(Desk.child(h,id.to_i32()),0,0)
+    }
+}
+
+fn list_start(at: u64, count: u64) -> u64 {
+    if count <= 5 { return 0 }
+    let base = at / 5 * 5
+    if base+5 > count { count-5 } else { base }
+}
+
+fn insert_value(child: u64, key: str) needs { Desk } {
+    let n = Desk.length(child)
+    let chars = Vec.filled<u16>(n.to_u64()+1,0)
+    let _ = Desk.get(child,mut chars,n+1)
+    let sel = Desk.send(child,176,0,0)
+    let start = sel & 65535
+    let end = (sel >> 16) & 65535
+    let prefix = if start > 0 && start <= n.to_u64() && chars[start-1] != 32 { " " } else { "" }
+    let suffix = if end < n.to_u64() && chars[end] != 32 { " " } else { "" }
+    let _ = Desk.insert(child,194,1,wide("${prefix}{$key}$suffix"))
+}
+
+fn rotation(h: u64, cfg: Settings, at: u64, v: Map<str,str>) needs { Desk, Paint } {
+    let start = list_start(at,cfg.cards.len())
+    let count = cfg.cards.len()
+    let seconds: u64 = 0
+    for card in cfg.cards {
+        if cycle_label(card,v) != "No visible values" && card.seconds <= 86400 { seconds = seconds + card.seconds }
+    }
+    put(h,100,"Rotation  ·  $count")
+    put(h,107,"Card ${at+1} of $count")
+    put(h,135,"${seconds/60}m ${seconds%60}s per loop")
+    select_index(h,"bc.selected",130+(at-start))
+    let choices = presets()
+    let names = preset_names()
+    for i in 0..5 {
+        let id = 130+i
+        let child = Desk.child(h,id.to_i32())
+        if start+i >= count { let _ = Desk.show(child,0)
+            continue }
+        let c = cfg.cards[start+i]
+        let label = if c.large.is_empty() { "Custom" } else { field_label(c.large) }
+        for j in 0..choices.len() {
+            if choices[j].details == c.details && choices[j].state == c.state { label = names[j].clone() }
+        }
+        let img = artwork_id(c.large,v.get(c.large) ?? "-")
+        tile(h,id,"${start+i+1}.  $label   ·   ${c.seconds}s",cycle_label(c,v),img)
+        if Desk.visible(child) == 0 { let _ = Desk.show(child,5) }
+    }
+}
+
+fn gallery(h: u64, v: Map<str,str>) needs { Desk, Paint } {
+    put(h,600,"Add a card   /   Choose a template or start blank")
+    let choices = presets()
+    let names = preset_names()
+    for i in 0..choices.len() {
+        let c = choices[i]
+        let hint = if i == 15 { "Start from scratch" } else { cycle_label(c,v) }
+        tile(h,610+i,names[i],hint,artwork_id(c.large,v.get(c.large) ?? "-"))
+    }
+}
+
+fn picker(h: u64, target: u64, v: Map<str,str>) needs { Desk, Paint } {
+    let title = match target {
+        108 => "Insert a value in the first line", 110 => "Insert a value in the second line",
+        112 => "Choose the large icon", _ => "Choose the small badge"
+    }
+    put(h,700,title)
+    let keys = fields().split(" ")
+    for i in 0..keys.len() {
+        let key = keys[i]
+        let value = v.get(key) ?? ""
+        tile(h,710+i,field_label(key),if value.is_empty() { "Not detected" } else { value.clone() },artwork_id(key,"-"))
+    }
+    put(h,735,if target == 108 || target == 110 { "Clear line" } else { "No icon" })
+}
+
+fn rule(raw: str, key: str) -> str {
+    for row in raw.lines() {
+        if row.starts_with("$key=") { return row[key.len()+1..row.len()].clone() }
+    }
+    "~auto~"
+}
+
+fn replace_rule(raw: str, key: str, val: str) -> str {
+    let rows = Vec.new<str>()
+    for row in raw.lines() {
+        if !row.is_empty() && !row.starts_with("$key=") { rows.push(row.clone()) }
+    }
+    if val != "~auto~" { rows.push("$key=$val") }
+    std.text.join(rows,"\r\n")
+}
+
+fn multiple(key: str) -> bool { key == "disk" || key == "gpu" || key == "resolution" }
+
+fn detected(h: u64, group: u64, cfg: Settings, raw: Map<str,str>, refill: bool) needs { Desk, Paint } {
+    select_index(h,"bc.group",201+group)
+    let keys = group_fields(group)
+    for i in 0..5 {
+        let id = (210+i*6).to_i32()
+        let key = keys[i]
+        let val = raw.get(key) ?? ""
+        let chosen = rule(cfg.overrides,key)
+        let devices = val.split(" · ")
+        let many = multiple(key) && devices.len() > 1
+        let hint = if many {
+            let number = if chosen.is_empty() { 0 } else if chosen.starts_with("@") { chosen.split(",").len() } else { devices.len() }
+            "${devices.len()} detected   ·   $number selected"
+        } else if val.is_empty() { "Not detected" } else { val.clone() }
+        put(h,id,field_label(key))
+        put(h,id+1,hint)
+        if refill {
+            put(h,id+2,if chosen == "~auto~" || (multiple(key) && chosen.starts_with("@")) { "" } else { chosen.clone() })
+            mark(h,id+3,chosen.is_empty())
+        }
+        let _ = Desk.show(Desk.child(h,id+5),if many { 5 } else { 0 })
+        let _ = Desk.enable(Desk.child(h,id+2),if marked(h,id+3) { 0 } else { 1 })
+    }
+}
+
+fn read_fields(h: u64, group: u64, mut cfg: Settings) needs { Desk } {
+    let keys = group_fields(group)
+    for i in 0..5 {
+        let id = (210+i*6).to_i32()
+        let key = keys[i]
+        let text = get(h,id+2)
+        let last = rule(cfg.overrides,key)
+        let hidden = marked(h,id+3)
+        if hidden != last.is_empty() { let _ = Desk.enable(Desk.child(h,id+2),if hidden { 0 } else { 1 }) }
+        let next = if hidden { "" } else if !text.is_empty() { text.clone() }
+            else if multiple(key) && last.starts_with("@") { last.clone() } else { "~auto~" }
+        if next != last { cfg.overrides = replace_rule(cfg.overrides,key,next) }
+    }
+}
+
+struct Devices { key: str = "", names: Vec<str>, picks: Vec<bool>, offset: u64 = 0 }
+
+fn devices(key: str, cfg: Settings, raw: Map<str,str>) -> Devices {
+    let names = (raw.get(key) ?? "").split(" · ")
+    let picks = Vec.filled<bool>(names.len(),true)
+    let val = rule(cfg.overrides,key)
+    if val.starts_with("@") {
+        let active = val.replace("@","").split(",")
+        for i in 0..names.len() { picks[i] = active.contains("${i+1}") }
+    }
+    Devices { key: key.clone(), names, picks }
+}
+
+fn device_page(h: u64, list: Devices) needs { Desk } {
+    put(h,800,"Choose ${field_label(list.key)}   /   Tick the devices to show")
+    put(h,806,"Page ${list.offset/8+1} of ${(list.names.len()+7)/8}")
+    for i in 0..8 {
+        let id = (810+i).to_i32()
+        let pos = list.offset+i
+        let _ = Desk.show(Desk.child(h,id),if pos < list.names.len() { 5 } else { 0 })
+        if pos < list.names.len() {
+            put(h,id,list.names[pos])
+            mark(h,id,list.picks[pos])
+        }
+    }
+}
+
+fn device_choice(list: Devices) -> str {
+    let selected = Vec.new<str>()
+    for i in 0..list.picks.len() { if list.picks[i] { selected.push("${i+1}") } }
+    if selected.len() == list.picks.len() { return "~auto~" }
+    if selected.is_empty() { return "" }
+    let indices = std.text.join(selected,",")
+    "@$indices"
+}

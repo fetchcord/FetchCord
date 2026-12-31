@@ -1,0 +1,228 @@
+namespace bloodcord
+
+fn service() -> str { "rigcord-specs.nyannoying.workers.dev" }
+
+fn allowed(s: str, alphabet: str) -> bool {
+    if s.is_empty() || s.len() > 400 { return false }
+    for i in 0..s.len() {
+        if s.byte(i) >= 128 || !alphabet.contains(s[i..i+1]) { return false }
+    }
+    true
+}
+
+fn valid_pass(s: str) -> bool {
+    let parts = s.split(".")
+    parts.len() == 2 && parts[0].len() >= 15 && parts[0].len() <= 22 && allowed(parts[0],"0123456789") && parts[1].len() == 64 && allowed(parts[1],"0123456789abcdef")
+}
+
+fn encode_name(s: str) -> str {
+    let hex = "0123456789ABCDEF"
+    let out = ""
+    for i in 0..s.len() {
+        let c = s.byte(i).to_u64()
+        let hi = c / 16
+        let lo = c % 16
+        out.push("%${hex[hi..hi+1]}${hex[lo..lo+1]}")
+    }
+    out
+}
+
+fn specs_name(cfg: Settings, v: Map<str,str>) -> str {
+    if !cfg.nickname.is_empty() { return cfg.nickname.clone() }
+    let kind = v.get("chassis") ?? ""
+    if kind.is_empty() { "Computer" } else { kind }
+}
+
+@derive(std.Json)
+struct Row { name: str, value: str, inline: bool }
+
+fn rows(cfg: Settings, values: Map<str,str>) -> Vec<Row> {
+    let result = Vec.new<Row>()
+    let hidden = Vec.new<str>()
+    for key in cfg.hide.split(",") { hidden.push(std.text.lower(key.trim())) }
+    let defs = "System os kernel|Computer host chassis|Processor cpu cpu-usage|Graphics gpu gpu-usage gpu-memory gpu-temp|Memory memory swap|Storage disk|Displays resolution|Desktop de wm|Shell shell terminal|Battery battery|Uptime uptime|Installed install-age"
+    for def in defs.split("|") {
+        let parts = def.split(" ")
+        let name = std.text.lower(parts[0])
+        if hidden.contains(name) || (name == "storage" && hidden.contains("drives")) { continue }
+        let items = Vec.new<str>()
+        for i in 1..parts.len() {
+            let item = values.get(parts[i]) ?? ""
+            if !item.is_empty() { items.push(item.clone()) }
+        }
+        let val = std.text.join(items," · ")
+        if !val.is_empty() {
+            let end = if val.len() > 420 { val.floor_char_boundary(420) } else { val.len() }
+            result.push(Row { name: parts[0].clone(), value: val[0..end].clone(), inline: end < 34 })
+        }
+    }
+    result
+}
+
+fn answer(msg: str, h: u64, cfg: Settings, values: Map<str,str>) needs { Http } fails { std.json.Bad } {
+    let json = std.json.Cursor.new(msg)
+    let title = std.json.encode(specs_name(cfg,values))
+    let list = std.json.encode(rows(cfg,values))
+    let want = (json.field("want") ?? json).str_or("id","") ?? ""
+    if cfg.compare && !want.is_empty() && want.len() <= 64 {
+        let _ = ws_send(h,"{\"card\":{\"id\":${std.json.encode(want)},\"title\":$title,\"fields\":$list}}")
+        return
+    }
+    let ask = json.field("ask")?
+    let app = ask.field("application")?.as_str()?
+    let token = ask.field("token")?.as_str()?
+    if !allowed(app,"0123456789") || !allowed(token,"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-") { return }
+    let body = "{\"embeds\":[{\"title\":$title,\"color\":8095477,\"fields\":$list}],\"allowed_mentions\":{\"parse\":[]}}"
+    let _ = https("discord.com","/api/v10/webhooks/$app/$token/messages/@original","PATCH",body)
+}
+
+struct Sharing {
+    pass: str = "", auth: u64 = 0, until: u64 = 0, client: str = "",
+    link: Link, retry: u64 = 0, ping: u64 = 0, yours: bool = true,
+    reminder: u64 = 0, pending: bool = false, started: bool = false, paused: bool = false
+}
+
+fn auth_begin(mut share: Sharing) -> bool needs { Http, Win, System } {
+    let info = https(service(),"/v1/about","GET","")
+    let id = std.json.Cursor.new(info).str_or("client_id","") ?? ""
+    if !allowed(id,"0123456789") { return false }
+    let h = connect()
+    if h == 0 { return false }
+    if !send(h,0,"{\"v\":1,\"client_id\":\"$id\"}") {
+        let _ = Win.close(h)
+        return false
+    }
+    share.auth = h
+    share.client = id.clone()
+    share.until = System.ticks() + 300000
+    true
+}
+
+fn auth_poll(share: Sharing) -> str needs { Win, System, Http } fails { std.json.Bad } {
+    let h = share.auth
+    let head = Vec.filled<u8>(8,0)
+    let n: u32 = 0
+    let avail: u32 = 0
+    if System.ticks() >= share.until || Win.peek(h,mut head,8,mut n,mut avail,0) == 0 { return "failed" }
+    if n < 8 { return "" }
+    let size = std.bytes.load_u32_le(head,4).to_u64()
+    if size > 1048576 { return "failed" }
+    if avail.to_u64() < size+8 { return "" }
+    let _ = receive(h,8)
+    let bytes = receive(h,size)
+    let op = std.bytes.load_u32_le(head,0)
+    if op == 3 { let _ = send(h,4,std.text.from_utf8(bytes) ?? "")
+        return "" }
+    if op != 1 { return "failed" }
+    let msg = std.json.Cursor.new(bytes)
+    let event = msg.str_or("evt","") ?? ""
+    if event == "ERROR" { return "failed" }
+    if event == "READY" {
+        let body = "{\"cmd\":\"AUTHORIZE\",\"args\":{\"client_id\":\"${share.client}\",\"scopes\":[\"identify\",\"applications.commands\"],\"integration_type\":1},\"nonce\":\"link\"}"
+        if !send(h,1,body) { return "failed" }
+    }
+    if (msg.str_or("nonce","") ?? "") != "link" { return "" }
+    let code = msg.field("data")?.field("code")?.as_str()?
+    let result = https(service(),"/v1/link","POST","{\"code\":${std.json.encode(code)}}")
+    let pass = std.json.Cursor.new(result).str_or("pass","") ?? ""
+    if valid_pass(pass) { pass } else { "failed" }
+}
+
+fn listen(handles: std.sync.Channel<u64>, incoming: std.sync.Channel<str>) needs { Http } {
+    loop {
+        let h = handles.recv() ?? 0
+        if h == 0 { break }
+        stream(h,incoming)
+        continue
+    }
+}
+
+fn offline(mut share: Sharing) needs { Http, System } {
+    close_link(share.link)
+    share.link = Link {}
+    share.retry = System.ticks() + 20000
+    share.yours = true
+    share.started = false
+    share.pending = false
+}
+
+fn turn(h: u64, state: str, cfg: Settings) needs { Http } {
+    let only = cfg.several == "only"
+    let _ = ws_send(h,"{\"turn\":{\"state\":\"$state\",\"only\":$only}}")
+}
+
+fn service_tick(mut share: Sharing, handles: std.sync.Channel<u64>, incoming: std.sync.Channel<str>, cfg: Settings, values: Map<str,str>, run: Session, h: u64) needs { Http, System, Desk } {
+    let t = System.ticks()
+    if !run.enabled || share.pass.is_empty() {
+        if share.link.socket != 0 { offline(mut share) }
+        return
+    }
+    if share.link.socket == 0 && t >= share.retry {
+        for i in 0..16 { let _ = incoming.try_recv() }
+        let name = encode_name(specs_name(cfg,values))
+        let main = if cfg.primary { "1" } else { "0" }
+        if !open_link(mut share.link,service(),"/v1/live?name=$name&main=$main","GET","",share.pass) {
+            offline(mut share)
+            put(h,501,"Linked. Service unavailable, retrying in 20 seconds.")
+            return
+        }
+        let _ = handles.try_send(share.link.socket)
+        share.ping = t + 30000
+        share.reminder = 0
+        share.yours = true
+        put(h,501,"Linked and listening for /specs requests.")
+    }
+    let socket = share.link.socket
+    if socket == 0 { return }
+    let msg = match incoming.try_recv() { .Ok(s) => s.clone(), .Err(_) => "" }
+    if msg == "offline" || (t >= share.ping && !ws_send(socket,"ping")) {
+        offline(mut share)
+        put(h,501,"Linked. Reconnecting…")
+        return
+    }
+    if t >= share.ping { share.ping = t + 30000 }
+    if !msg.is_empty() {
+        let json = std.json.Cursor.new(msg)
+        let state = json.field("turn") ?? json
+        if msg.contains("\"turn\"") && cfg.several != "always" {
+            share.yours = state.bool_or("yours",true) ?? true
+            share.pending = false
+        } else { answer(msg,socket,cfg,values) ?? () }
+    }
+    if cfg.several == "always" { return }
+    if !run.pause.is_empty() {
+        if !share.paused { turn(socket,"out",cfg) }
+        share.paused = true
+        share.reminder = 0
+        return
+    }
+    share.paused = false
+    if share.reminder == 0 || (!share.yours && t >= share.reminder) {
+        turn(socket,"ready",cfg)
+        share.reminder = t + 30000
+    }
+    if run.last != 0 && t < run.due && run.h != 0 && run.deadline == 0 { share.started = true }
+    if share.started && t >= run.due && !share.pending {
+        // Missing fields can skip the final configured cards of a rotation.
+        for i in run.index..cfg.cards.len() {
+            if !expand(cfg.cards[i].details,values).is_empty() || !expand(cfg.cards[i].state,values).is_empty() { return }
+        }
+        turn(socket,"done",cfg)
+        share.pending = true
+        share.started = false
+        share.reminder = t + 5000
+    }
+    if share.pending && t >= share.reminder { share.pending = false }
+}
+
+test "specs privacy and URL encoding" {
+    let cfg = defaults()
+    cfg.hide = "Drives, Processor"
+    let values = Map.new<str,str>()
+    overrides(mut values,"disk=C: private\ncpu=private\ngpu=Radeon")
+    let list = rows(cfg,values)
+    assert list.len() == 1
+    assert list[0].value == "Radeon"
+    assert encode_name("A ") == "%41%20"
+    assert !valid_pass("not.a.pass")
+}

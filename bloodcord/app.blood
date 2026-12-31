@@ -1,0 +1,305 @@
+namespace bloodcord
+
+fn run_app(path: str, move cfg: Settings, mode: str, db: str, handles: std.sync.Channel<u64>, incoming: std.sync.Channel<str>) needs { Paint, std.sys.Process, Http, System, Win, Desk, Catalog, std.sys.Fs, std.sys.Env, std.sys.Stdio } fails { std.sys.IoError } {
+    let report = mode == "report" || mode == "doctor" || mode == "--dry-run"
+    let title = "FetchCord  •  Windows"
+    if !report {
+        let _ = Desk.console()
+        let existing = Desk.find(0,wide(title))
+        if existing != 0 { restore(existing)
+            return }
+    }
+    let raw = machine(detect())
+    let extra_ok = probe_extra(cfg,mut raw)
+    let usage = Usage {}
+    update_metrics(mut raw,mut usage)
+    let values = raw.clone()
+    overrides(mut values,cfg.overrides)
+    let index = if db.is_empty() { database(path,cfg,!report) } else { custom_index(db) }
+    if !db.is_empty() && !valid_index(index) { std.sys.Stdio.eprintln("Invalid version 1 database: $db")
+        return }
+    let icons = artwork(values,index)
+    if report {
+        if mode == "--dry-run" {
+            for c in cfg.cards {
+                let body = activity(c,cfg,values,icons,now()-System.ticks()/1000)
+                if !body.is_empty() { std.sys.Stdio.write_out("${payload(Win.pid().to_u64(),"preview",body)}\n")? }
+            }
+        } else {
+            std.sys.Stdio.write_out("Settings: $path\n${describe(values)}")?
+            if mode == "report" { std.sys.Stdio.write_out("Artwork: ${std.json.encode(icons)}\n")? }
+            if mode == "doctor" {
+                let pipe = connect()
+                let result = if pipe == 0 { "unavailable" } else { "available" }
+                if pipe != 0 { let _ = Win.close(pipe) }
+                std.sys.Stdio.write_out("Discord IPC: $result\nCards: ${cfg.cards.len()}\nPause reason: ${pause_reason(cfg)}\n")?
+            }
+        }
+        return
+    }
+    let w = window(title)
+    let h = w.h
+    if h == 0 { notice(0,"Could not create settings window.")
+        return }
+    defer dispose(w)
+    layout(w)
+    let has_tray = tray(h,0)
+    defer tray(h,2)
+    let draft = std.json.decode<Settings>(std.json.encode(cfg)) ?? defaults()
+    let at: u64 = 0
+    let page: u64 = 1
+    let group: u64 = 0
+    let target: u64 = 108
+    let choices = devices("disk",draft,raw)
+    let run = Session { enabled: mode == "--live" || mode == "--background" }
+    let secret = "$path.link"
+    let share = Sharing { link: Link {} }
+    let stored = std.sys.Fs.read_text(secret) ?? ""
+    if valid_pass(stored) { share.pass = stored.clone() }
+    fill(h,draft)
+    if !share.pass.is_empty() { put(h,501,"Linked. Go live to answer requests.") }
+    preview(h,draft,at,raw)
+    put(h,14,if run.enabled { "Live mode   /   Save settings to apply edits." } else { "Preview is local. Go live saves and shares the current setup." })
+    if mode != "--background" || !has_tray { restore(h) }
+    if !extra_ok { put(h,14,"Fastfetch unavailable. Using built-in detection.") }
+    let next_db = System.ticks() + 86400000
+    let extra_due = System.ticks() + 30000
+    let refresh: u64 = 0
+    let redraw: u64 = 0
+    let status = ""
+    loop {
+        if !messages(h) { break }
+        let cmd = action(h)
+        let t = System.ticks()
+        if cmd == 34 { break }
+        if cmd == 33 && has_tray { let _ = Desk.show(h,0) }
+        if cmd == 33 && !has_tray { notice(h,"Tray is unavailable.") }
+        if cmd > 0 || (t >= redraw && Desk.visible(h) != 0) {
+            collect(h,mut draft,at)
+            if page == 2 { read_fields(h,group,mut draft) }
+            let v = raw.clone()
+            overrides(mut v,draft.overrides)
+            if cmd >= 20 && cmd <= 24 {
+                page = cmd-19
+                show_page(h,page)
+                if page == 2 { detected(h,group,draft,raw,true) }
+            }
+            if cmd >= 201 && cmd <= 205 {
+                group = cmd-201
+                detected(h,group,draft,raw,true)
+            }
+            if cmd >= 215 && cmd <= 239 && (cmd-215)%6 == 0 {
+                let key = group_fields(group)[(cmd-215)/6]
+                choices = devices(key,draft,raw)
+                page = 8
+                show_page(h,page)
+                device_page(h,choices)
+            }
+            if cmd >= 801 && cmd <= 805 {
+                for i in 0..8 {
+                    if choices.offset+i < choices.names.len() { choices.picks[choices.offset+i] = marked(h,(810+i).to_i32()) }
+                }
+                if cmd == 803 { choices.picks = Vec.filled<bool>(choices.names.len(),true) }
+                if cmd == 804 && choices.offset >= 8 { choices.offset = choices.offset-8 }
+                if cmd == 805 && choices.offset+8 < choices.names.len() { choices.offset = choices.offset+8 }
+                if cmd == 801 || cmd == 802 {
+                    if cmd == 802 { draft.overrides = replace_rule(draft.overrides,choices.key,device_choice(choices)) }
+                    page = 2
+                    show_page(h,page)
+                    detected(h,group,draft,raw,true)
+                } else { device_page(h,choices) }
+            }
+            if cmd == 103 {
+                page = 6
+                show_page(h,page)
+                gallery(h,v)
+            }
+            if cmd >= 610 && cmd <= 625 {
+                let cards = presets()
+                draft.cards.push(cards[cmd-610].clone())
+                at = draft.cards.len()-1
+                fill_card(h,draft,at)
+                page = 1
+                show_page(h,page)
+                if cmd == 625 { let _ = Desk.focus(Desk.child(h,108)) }
+            }
+            if cmd == 601 || cmd == 701 {
+                page = 1
+                show_page(h,page)
+            }
+            if cmd >= 130 && cmd <= 134 {
+                let pos = list_start(at,draft.cards.len()) + (cmd-130)
+                if pos < draft.cards.len() { at = pos
+                    fill_card(h,draft,at) }
+            }
+            if cmd == 101 || cmd == 102 || (cmd >= 104 && cmd <= 106) {
+                at = navigate(mut draft,at,cmd)
+                fill_card(h,draft,at)
+            }
+            if cmd == 141 {
+                let copy = draft.cards[at].clone()
+                draft.cards.push(copy.clone())
+                at = draft.cards.len()-1
+                fill_card(h,draft,at)
+            }
+            if cmd == 142 {
+                draft.cards[at].details = ""
+                draft.cards[at].state = ""
+                fill_card(h,draft,at)
+            }
+            if cmd >= 138 && cmd <= 140 {
+                draft.cards[at].seconds = if cmd == 138 { 15 } else if cmd == 139 { 30 } else { 60 }
+                fill_card(h,draft,at)
+            }
+            if cmd == 112 || cmd == 114 || cmd == 136 || cmd == 137 {
+                target = if cmd == 136 { 108 } else if cmd == 137 { 110 } else { cmd }
+                page = 7
+                show_page(h,page)
+                picker(h,target,v)
+            }
+            if cmd >= 710 && cmd <= 735 {
+                let keys = fields().split(" ")
+                let key = if cmd == 735 { "" } else { keys[cmd-710].clone() }
+                page = 1
+                show_page(h,page)
+                if target == 108 || target == 110 {
+                    let child = Desk.child(h,target.to_i32())
+                    let _ = Desk.focus(child)
+                    if key.is_empty() { put(h,target.to_i32(),"") }
+                    else { insert_value(child,key) }
+                    collect(h,mut draft,at)
+                } else {
+                    if target == 112 { draft.cards[at].large = key.clone() }
+                    else { draft.cards[at].small = key.clone() }
+                    fill_card(h,draft,at)
+                }
+            }
+            if cmd == 413 {
+                let loaded: Option<Settings> = try { .Some(import_file()?) } catch { _ => .None }
+                if loaded is .Some(imported) {
+                    let problem = validate(imported)
+                    if problem.is_empty() {
+                        draft = std.json.decode<Settings>(std.json.encode(imported)) ?? defaults()
+                        draft.startup = cfg.startup
+                        draft.fastfetch = cfg.fastfetch.clone()
+                        at = 0
+                        fill(h,draft)
+                        put(h,14,"Imported draft. Review device selections and privacy before saving.")
+                    } else { notice(h,problem) }
+                } else { notice(h,"Could not read FetchCord’s config.toml from AppData.") }
+            }
+            if cmd == 502 && share.auth == 0 && share.pass.is_empty() {
+                if Desk.alert(h,wide("Link this computer through FetchCord’s /specs service? While live, Discord users can request the saved hardware rows. Save hidden rows and overrides first."),wide("Link /specs"),0x124) == 6 {
+                    if auth_begin(mut share) { put(h,501,"Approve linking in Discord. Unlink cancels the request.") }
+                    else { put(h,501,"Cannot reach Discord or the linking service.") }
+                }
+            }
+            if cmd == 503 {
+                if share.auth != 0 { let _ = Win.close(share.auth)
+                    share.auth = 0 }
+                offline(mut share)
+                share.pass = ""
+                if System.attrs(wide(secret)) == std.u32.MAX || System.erase(wide(secret)) != 0 {
+                    put(h,501,"Unlinked locally. No /specs requests will be answered.")
+                } else { notice(h,"Could not remove the saved link. It will be retried on restart.") }
+            }
+            if cmd == 32 {
+                if page > 5 { page = 1
+                    show_page(h,page) }
+                draft = std.json.decode<Settings>(std.json.encode(cfg)) ?? defaults()
+                at = 0
+                fill(h,draft)
+                if !share.pass.is_empty() { put(h,501,"Linked. Go live to answer requests.") }
+                if page == 2 { detected(h,group,draft,raw,true) }
+                put(h,14,"Restored saved settings.")
+            }
+            if cmd == 31 && run.enabled {
+                run.enabled = false
+                disconnect(mut run,"Preview only",0)
+                put(h,31,"Go live")
+            } else if cmd == 30 || cmd == 31 {
+                let problem = validate(draft)
+                if !problem.is_empty() { notice(h,problem) }
+                else if cfg.startup != draft.startup && path != config_path() { notice(h,"Startup uses the default configuration file.") }
+                else if cfg.startup != draft.startup && !set_startup(draft.startup) {
+                    notice(h,"Windows could not change startup. Settings unchanged.")
+                } else {
+                    let saved = try { save_settings(path,draft)?
+                        true } catch { _ => false }
+                    if saved {
+                        cfg = std.json.decode<Settings>(std.json.encode(draft)) ?? defaults()
+                        raw = machine(detect())
+                        let _ = probe_extra(cfg,mut raw)
+                        update_metrics(mut raw,mut usage)
+                        values = raw.clone()
+                        overrides(mut values,cfg.overrides)
+                        if db.is_empty() { index = database(path,cfg,true) }
+                        icons = artwork(values,index)
+                        disconnect(mut run,"Settings saved",0)
+                        offline(mut share)
+                        share.retry = 0
+                        run.index = 0
+                        run.check = 0
+                        run.enabled = run.enabled || cmd == 31
+                        put(h,14,"Saved to $path")
+                    } else {
+                        if cfg.startup != draft.startup { let _ = set_startup(cfg.startup) }
+                        notice(h,"Could not save settings. Check the folder permissions.")
+                    }
+                }
+            }
+            if page == 1 { preview(h,draft,at,raw) }
+            redraw = t + 450
+        }
+        if t >= next_db && db.is_empty() {
+            index = database(path,cfg,true)
+            icons = artwork(values,index)
+            next_db = t + 86400000
+        }
+        if t >= extra_due && !cfg.fastfetch.is_empty() {
+            let _ = probe_extra(cfg,mut raw)
+            extra_due = t + 30000
+        }
+        if t >= refresh {
+            update_metrics(mut raw,mut usage)
+            values = raw.clone()
+            overrides(mut values,cfg.overrides)
+            if page == 2 && Desk.visible(h) != 0 { detected(h,group,draft,raw,false) }
+            refresh = t + 5000
+        }
+        if share.auth != 0 {
+            let result = auth_poll(share) ?? "failed"
+            if !result.is_empty() {
+                let _ = Win.close(share.auth)
+                share.auth = 0
+                if valid_pass(result) {
+                    let saved = try { std.sys.Fs.write_atomic(secret,result)?
+                        true } catch { _ => false }
+                    if saved {
+                        share.pass = result.clone()
+                        share.retry = 0
+                        put(h,501,"Linked. Go live to answer requests.")
+                    } else { put(h,501,"Unable to save the link.") }
+                } else { put(h,501,"Link failed, expired or declined.") }
+            }
+        }
+        service_tick(mut share,handles,incoming,cfg,values,run,h)
+        if share.yours && !share.pending { tick(mut run,cfg,values,icons) }
+        else {
+            if run.h != 0 { disconnect(mut run,"Waiting for another PC",0) }
+            if t >= run.check { run.pause = pause_reason(cfg)
+                run.check = t+3000 }
+        }
+        if status != run.status {
+            status = run.status.clone()
+            if mode == "--live" { std.sys.Stdio.eprintln(status) }
+            put(h,11,status)
+            put(h,31,if run.enabled { "Stop sharing" } else { "Go live" })
+        }
+        let _ = Desk.wait(0,0,0,if run.deadline != 0 { 40 } else { 225 },0x04ff)
+        continue
+    }
+    offline(mut share)
+    if share.auth != 0 { let _ = Win.close(share.auth) }
+    disconnect(mut run,"Stopped",0)
+}

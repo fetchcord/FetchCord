@@ -1,0 +1,151 @@
+namespace bloodcord
+
+extern service Desk {
+    fn bounds(h: u64, msg: u32, param: u64, @ptr rect: [i32]) -> u64 = "SendMessageW"
+    fn enable(h: u64, state: i32) -> i32 = "EnableWindow"
+    fn focus(h: u64) -> u64 = "SetFocus"
+    fn insert(h: u64, msg: u32, undo: u64, @ptr s: [u16]) -> u64 = "SendMessageW"
+    fn create(ex: u32, @ptr cls: [u16], @ptr title: [u16], flags: u32, x: i32, y: i32, w: i32, h: i32, parent: u64, id: u64, instance: u64, param: u64) -> u64 = "CreateWindowExW"
+    fn find(cls: u64, @ptr title: [u16]) -> u64 = "FindWindowW"
+    fn foreground(h: u64) -> i32 = "SetForegroundWindow"
+    fn alive(h: u64) -> i32 = "IsWindow"
+    fn destroy(h: u64) -> i32 = "DestroyWindow"
+    fn show(h: u64, mode: i32) -> i32 = "ShowWindow"
+    fn child(h: u64, id: i32) -> u64 = "GetDlgItem"
+    fn set(h: u64, @ptr s: [u16]) -> i32 = "SetWindowTextW"
+    fn length(h: u64) -> i32 = "GetWindowTextLengthW"
+    fn visible(h: u64) -> i32 = "IsWindowVisible"
+    fn get(h: u64, @ptr mut s: [u16], max: i32) -> i32 = "GetWindowTextW"
+    fn send(h: u64, msg: u32, w: u64, l: u64) -> u64 = "SendMessageW"
+    fn font(height: i32, width: i32, angle: i32, rotate: i32, weight: i32, italic: u32, under: u32, strike: u32, charset: u32, out: u32, clip: u32, quality: u32, pitch: u32, @ptr face: [u16]) -> u64 = "CreateFontW"
+    fn delete(obj: u64) -> i32 = "DeleteObject"
+    fn peek(@ptr mut msg: [u64], h: u64, low: u32, high: u32, flags: u32) -> i32 = "PeekMessageW"
+    fn dialog(h: u64, @ptr mut msg: [u64]) -> i32 = "IsDialogMessageW"
+    fn translate(@ptr msg: [u64]) -> i32 = "TranslateMessage"
+    fn dispatch(@ptr msg: [u64]) -> u64 = "DispatchMessageW"
+    fn wait(count: u32, handles: u64, all: i32, ms: u32, mask: u32) -> u32 = "MsgWaitForMultipleObjects"
+    fn alert(h: u64, @ptr body: [u16], @ptr title: [u16], flags: u32) -> i32 = "MessageBoxW"
+    fn icon(inst: u64, id: u64) -> u64 = "LoadIconW"
+    fn notify(action: u32, @ptr info: [u8]) -> i32 = "Shell_NotifyIconW"
+    fn console() -> i32 = "FreeConsole"
+    fn init() = "InitCommonControls"
+}
+
+fn notice(h: u64, text: str) needs { Desk } {
+    let _ = Desk.alert(h,wide(text),wide("BloodCord"),64)
+}
+
+fn tray(h: u64, action: u32) -> bool needs { Desk, Paint } {
+    // NOTIFYICONDATAW for Win64. WM_APP + 1 brings the editor back.
+    let data = Vec.filled<u8>(976,0)
+    data.put_u32_le(0,976)
+    data.put_u64_le(8,h)
+    data.put_u32_le(16,1)
+    data.put_u32_le(20,7)
+    data.put_u32_le(24,32769)
+    data.put_u64_le(32,app_icon())
+    let tip = wide("BloodCord  •  Click to open settings")
+    for i in 0..tip.len() { data.put_u16_le(40+i*2,tip[i]) }
+    Desk.notify(action,data) != 0
+}
+
+struct Window { h: u64, body: u64, input: u64, heading: u64, bold: u64 }
+
+fn font(height: i32, weight: i32) -> u64 needs { Desk } {
+    Desk.font(height,0,0,0,weight,0,0,0,1,0,0,5,0,wide("Segoe UI"))
+}
+
+fn control(w: Window, id: u64, kind: str, caption: str, x: i32, y: i32, width: i32, height: i32) needs { Desk, Paint } {
+    let edit = kind == "edit" || kind == "multi"
+    let button = kind == "action" || kind == "check"
+    let cls = if edit { "EDIT" } else if button { "BUTTON" } else { "STATIC" }
+    let ex: u32 = 0
+    let flags: u32 = match kind {
+        "edit" => 0x100c5
+        "multi" => 0x211044
+        "check" => 0x10003
+        "action" => 0x11003
+        "rule" => 128
+        _ => 128
+    }
+    let c = Desk.create(ex,wide(cls),wide(caption),0x50000000 | flags,x,y,width,height,w.h,id,0,0)
+    if !edit {
+        let style: u64 = match kind { "rule" => 0, "title" => 2, "bold" => 3, "action" => 4, "check" => 5, _ => 1 }
+        let _ = Paint.subclass(c,Paint.proc(),id,style)
+    } else {
+        let _ = Paint.theme(c,wide("DarkMode_Explorer"),0)
+    }
+    let f = if edit { w.input } else if kind == "title" { w.heading } else if kind == "bold" { w.bold } else { w.body }
+    let _ = Desk.send(c,48,f,1)
+    if edit {
+        if kind == "edit" {
+            let bounds: [i32;4] = [4,(height-18)/2,width-4,height-1]
+            let _ = Desk.bounds(c,180,0,bounds)
+        }
+        let _ = Desk.send(c,197,if kind == "multi" { 16000 } else { 512 },0) }
+}
+
+fn put(h: u64, id: i32, value: str) needs { Desk } {
+    if get(h,id) != value { let _ = Desk.set(Desk.child(h,id),wide(value)) }
+}
+
+fn get(h: u64, id: i32) -> str needs { Desk } {
+    let c = Desk.child(h,id)
+    let size = Desk.length(c)+1
+    if size <= 1 || size > 16385 { return "" }
+    let data = Vec.filled<u16>(size.to_u64(),0)
+    let n = Desk.get(c,mut data,size)
+    if n <= 0 { return "" }
+    (std.sys.utf16_slice_to_utf8(data[0..n.to_u64()]) ?? "").trim()
+}
+
+fn mark(h: u64, id: i32, enabled: bool) needs { Desk } {
+    let _ = Desk.send(Desk.child(h,id),241,if enabled { 1 } else { 0 },0)
+}
+
+fn marked(h: u64, id: i32) -> bool needs { Desk } {
+    Desk.send(Desk.child(h,id),240,0,0) == 1
+}
+
+fn show_page(h: u64, page: u64) needs { Desk, Paint } {
+    let _ = Paint.set(h,wide("bc.page"),page)
+    let _ = Paint.refresh(h,0,0)
+    for i in 20..25 { let _ = Paint.refresh(Desk.child(h,i.to_i32()),0,0) }
+    for k in 1..9 {
+        for j in 0..50 {
+            let item = Desk.child(h,(k*100+j).to_i32())
+            if item != 0 { let _ = Desk.show(item, if page == k { 5 } else { 0 }) }
+        }
+    }
+}
+
+fn restore(h: u64) needs { Desk } {
+    let _ = Desk.show(h,9)
+    let _ = Desk.foreground(h)
+}
+
+fn messages(h: u64) -> bool needs { Desk, Paint } {
+    let msg = Vec.filled<u64>(6,0)
+    loop {
+        if Desk.peek(mut msg,0,0,0,1) == 0 { break }
+        let code = msg[1] & 0xffffffff
+        if code == 512 {
+            let old = Paint.read(h,wide("bc.hot"))
+            if msg[0] != old {
+                let _ = Paint.set(h,wide("bc.hot"),msg[0])
+                if old != 0 && old != h { let _ = Paint.refresh(old,0,0) }
+                if msg[0] != 0 && msg[0] != h { let _ = Paint.refresh(msg[0],0,0) }
+            }
+        }
+        if code == 258 && msg[2] == 13 { continue }
+        if code == 18 { return false }
+        if code == 32769 {
+            if msg[3] == 514 || msg[3] == 517 { restore(h) }
+        } else if Desk.dialog(h,mut msg) == 0 {
+            let _ = Desk.translate(msg)
+            let _ = Desk.dispatch(msg)
+        }
+        continue
+    }
+    Desk.alive(h) != 0
+}

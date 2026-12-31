@@ -1,0 +1,95 @@
+namespace bloodcord
+
+shareable extern service Http {
+    fn open(@ptr agent: [u16], access: u32, proxy: u64, bypass: u64, flags: u32) -> u64 = "WinHttpOpen"
+    fn close(h: u64) -> i32 = "WinHttpCloseHandle"
+    fn timeout(h: u64, dns: i32, connect: i32, send: i32, recv: i32) -> i32 = "WinHttpSetTimeouts"
+    fn connect(h: u64, @ptr host: [u16], port: u16, reserved: u32) -> u64 = "WinHttpConnect"
+    fn request(h: u64, @ptr method: [u16], @ptr path: [u16], ver: u64, referer: u64, accept: u64, flags: u32) -> u64 = "WinHttpOpenRequest"
+    fn option(h: u64, key: u32, mut val: u32, len: u32) -> i32 = "WinHttpSetOption"
+    fn upgrade(h: u64, key: u32, null: u64, len: u32) -> i32 = "WinHttpSetOption"
+    fn send(h: u64, @ptr headers: [u16], size: u32, @ptr bytes: [u8], n: u32, total: u32, context: u64) -> i32 = "WinHttpSendRequest"
+    fn response(h: u64, reserved: u64) -> i32 = "WinHttpReceiveResponse"
+    fn status(h: u64, query: u32, name: u64, mut code: u32, mut len: u32, idx: u64) -> i32 = "WinHttpQueryHeaders"
+    fn read(h: u64, @ptr mut data: [u8], n: u32, mut count: u32) -> i32 = "WinHttpReadData"
+    fn ws(h: u64, ctx: u64) -> u64 = "WinHttpWebSocketCompleteUpgrade"
+    fn write(h: u64, kind: u32, @ptr data: [u8], n: u32) -> u32 = "WinHttpWebSocketSend"
+    fn recv(h: u64, @ptr mut data: [u8], size: u32, mut count: u32, mut kind: u32) -> u32 = "WinHttpWebSocketReceive"
+}
+
+struct Link { session: u64 = 0, server: u64 = 0, req: u64 = 0, socket: u64 = 0 }
+
+fn close_link(link: Link) needs { Http } {
+    for h in [link.socket,link.req,link.server,link.session] {
+        if h != 0 { let _ = Http.close(h) }
+    }
+}
+
+fn open_link(mut link: Link, host: str, path: str, method: str, body: str, token: str) -> bool needs { Http } {
+    link.session = Http.open(wide("BloodCord/0.3"),0,0,0,0)
+    if link.session == 0 { return false }
+    let _ = Http.timeout(link.session,4000,4000,5000,6000)
+    link.server = Http.connect(link.session,wide(host),443,0)
+    if link.server == 0 { return false }
+    link.req = Http.request(link.server,wide(method),wide(path),0,0,0,0x800000)
+    if link.req == 0 { return false }
+    let policy: u32 = 0
+    if Http.option(link.req,88,mut policy,4) == 0 { return false }
+    let headers = "Content-Type: application/json\r\n"
+    if !token.is_empty() {
+        if Http.upgrade(link.req,114,0,0) == 0 { return false }
+        headers.push("Authorization: Bearer $token\r\n")
+    }
+    let n = body.len().to_u32()
+    let bytes = std.bytes.of_str(body)
+    bytes.push(0)
+    if Http.send(link.req,wide(headers),std.u32.MAX,bytes,n,n,0) == 0 || Http.response(link.req,0) == 0 { return false }
+    let code: u32 = 0
+    let size: u32 = 4
+    if Http.status(link.req,0x20000013,0,mut code,mut size,0) == 0 { return false }
+    if token.is_empty() { return code >= 200 && code < 300 }
+    if code != 101 { return false }
+    link.socket = Http.ws(link.req,0)
+    link.socket != 0
+}
+
+fn https(host: str, path: str, method: str, body: str) -> str needs { Http } {
+    let link = Link {}
+    let ok = open_link(mut link,host,path,method,body,"")
+    defer close_link(link)
+    if !ok { return "" }
+    let out = std.bytes.Bytes.new()
+    let chunk = Vec.filled<u8>(16384,0)
+    loop {
+        let n: u32 = 0
+        if Http.read(link.req,mut chunk,16384,mut n) == 0 { return "" }
+        if n == 0 { break }
+        out.push_bytes(chunk[0..n.to_u64()])
+        if out.len() > 4194304 { return "" }
+        continue
+    }
+    out.to_str() ?? ""
+}
+
+fn ws_send(h: u64, body: str) -> bool needs { Http } {
+    Http.write(h,2,std.bytes.of_str(body),body.len().to_u32()) == 0
+}
+
+fn stream(h: u64, queue: std.sync.Channel<str>) needs { Http } {
+    let data = Vec.filled<u8>(16384,0)
+    let out = std.bytes.Bytes.new()
+    loop {
+        let n: u32 = 0
+        let kind: u32 = 0
+        if Http.recv(h,mut data,16384,mut n,mut kind) != 0 || kind == 4 { break }
+        if kind != 2 && kind != 3 { break }
+        out.push_bytes(data[0..n.to_u64()])
+        if out.len() > 65536 { break }
+        if kind == 2 {
+            let _ = queue.try_send(out.to_str() ?? "")
+            out.clear()
+        }
+        continue
+    }
+    let _ = queue.try_send("offline")
+}

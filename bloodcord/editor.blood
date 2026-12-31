@@ -1,0 +1,152 @@
+namespace bloodcord
+
+fn fill_card(h: u64, cfg: Settings, at: u64) needs { Desk } {
+    let c = cfg.cards[at]
+
+    put(h,108,c.details)
+    put(h,110,c.state)
+    put(h,112,"${field_label(c.large)}   ▾")
+    put(h,114,"${field_label(c.small)}   ▾")
+    put(h,116,"${c.seconds}")
+}
+
+fn fill(h: u64, cfg: Settings) needs { Desk } {
+    fill_card(h,cfg,0)
+    put(h,303,cfg.label1)
+    put(h,305,cfg.url1)
+    put(h,307,cfg.label2)
+    put(h,309,cfg.url2)
+    mark(h,400,cfg.startup)
+    mark(h,401,cfg.games)
+    mark(h,402,cfg.elapsed)
+    mark(h,403,cfg.legacy)
+    put(h,405,cfg.pause)
+    put(h,407,cfg.app)
+    put(h,409,cfg.base)
+    put(h,411,cfg.fastfetch)
+    mark(h,412,cfg.database)
+    put(h,505,cfg.nickname)
+    put(h,507,cfg.several)
+    mark(h,508,cfg.primary)
+    mark(h,509,cfg.compare)
+    put(h,511,cfg.hide)
+    put(h,501,"Linking lets Discord request your hardware card. Sharing is optional and separate from Rich Presence.")
+    put(h,512,"system, computer, processor, graphics, memory, storage, drives, displays, desktop, shell, battery, uptime, installed")
+}
+
+fn collect(h: u64, mut cfg: Settings, at: u64) needs { Desk } {
+    cfg.cards[at] = Cycle { details: get(h,108), state: get(h,110), large: cfg.cards[at].large.clone(), small: cfg.cards[at].small.clone(), seconds: std.num.parse_u64(get(h,116)) ?? 0 }
+    cfg.label1 = get(h,303)
+    cfg.url1 = get(h,305)
+    cfg.label2 = get(h,307)
+    cfg.url2 = get(h,309)
+    cfg.startup = marked(h,400)
+    cfg.games = marked(h,401)
+    cfg.elapsed = marked(h,402)
+    cfg.legacy = marked(h,403)
+    cfg.pause = get(h,405)
+    cfg.app = get(h,407)
+    cfg.base = get(h,409)
+    cfg.fastfetch = get(h,411)
+    cfg.database = marked(h,412)
+    cfg.nickname = get(h,505)
+    cfg.several = get(h,507)
+    cfg.primary = marked(h,508)
+    cfg.compare = marked(h,509)
+    cfg.hide = get(h,511)
+}
+
+fn navigate(mut cfg: Settings, at: u64, cmd: u64) -> u64 {
+    let n = cfg.cards.len()
+    if cmd == 101 { return (at+n-1)%n }
+    if cmd == 102 { return (at+1)%n }
+    if cmd == 103 {
+        cfg.cards.push(cycle("{os}", "{uptime}", "os", "uptime"))
+        return n
+    }
+    if cmd == 104 && n > 1 {
+        let _ = cfg.cards.try_remove(at)
+        return if at == n-1 { at-1 } else { at }
+    }
+    if cmd == 105 && at > 0 { cfg.cards.swap(at,at-1)
+        return at-1 }
+    if cmd == 106 && at+1 < n { cfg.cards.swap(at,at+1)
+        return at+1 }
+    at
+}
+
+fn describe(values: Map<str,str>) -> str {
+    let text = ""
+    for field in fields().split(" ") {
+        let value = values.get(field) ?? ""
+        if !value.is_empty() { text.push("$field = $value\r\n") }
+    }
+    text
+}
+
+fn preview(h: u64, cfg: Settings, at: u64, raw: Map<str,str>) needs { Desk, Paint } {
+    let values = raw.clone()
+    overrides(mut values,cfg.overrides)
+    let c = cfg.cards[at]
+    let a = expand(c.details,values)
+    let b = expand(c.state,values)
+    put(h,119,if a.is_empty() && b.is_empty() { "Skipped · no visible fields" } else { a.clone() })
+    put(h,120,b)
+    let large = artwork_id(c.large,values.get(c.large) ?? "")
+    let small = artwork_id(c.small,values.get(c.small) ?? "")
+    if Paint.read(h,wide("bc.large")) != large || Paint.read(h,wide("bc.small")) != small {
+        let _ = Paint.set(h,wide("bc.large"),large)
+        let _ = Paint.set(h,wide("bc.small"),small)
+        let _ = Paint.refresh(h,0,0)
+    }
+    put(h,121,"Shown for ${c.seconds} seconds")
+    let hint = if a.is_empty() && b.is_empty() { "This card will be skipped. Choose a detected value or enter your own text." }
+        else if (!c.details.is_empty() && a.is_empty()) || (!c.state.is_empty() && b.is_empty()) { "One line has a hidden or unavailable value. Only the other line will appear." }
+        else { "Click + Value to insert a reading at the cursor. You can also type your own text on either line." }
+    put(h,122,hint)
+    rotation(h,cfg,at,values)
+}
+
+fn window(title: str) -> Window needs { Desk, Paint } {
+    Desk.init()
+    let h = Desk.create(0x40000,wide("#32770"),wide(title),0x02ca0000,42,12,1066,718,0,0,0,0)
+    let _ = Desk.send(h,128,0,app_icon())
+    let _ = Desk.send(h,128,1,app_icon())
+    let dark: u32 = 1
+    let color = BG
+    let _ = Paint.dark(h,20,mut dark,4)
+    let _ = Paint.dark(h,35,mut color,4)
+    let _ = Paint.subclass(h,Paint.proc(),1,9)
+    Window { h, body: font(-15,400), input: font(-14,400), bold: font(-16,600), heading: font(-23,650) }
+}
+
+fn dispose(w: Window) needs { Desk } {
+    if Desk.alive(w.h) != 0 { let _ = Desk.destroy(w.h) }
+    let _ = Desk.delete(w.input)
+    let _ = Desk.delete(w.body)
+    let _ = Desk.delete(w.heading)
+    let _ = Desk.delete(w.bold)
+}
+
+test "native controls and card edits round trip" {
+    provide { Desk, Paint } {
+        let w = window("BloodCord • Test")
+        assert w.h != 0
+        defer dispose(w)
+        layout(w)
+        let cfg = defaults()
+        fill(w.h,cfg)
+        collect(w.h,mut cfg,0)
+        assert std.json.encode(cfg) == std.json.encode(defaults())
+        put(w.h,108,"★ {cpu}")
+        collect(w.h,mut cfg,0)
+        assert cfg.cards[0].details == "★ {cpu}"
+        let last = navigate(mut cfg,0,103)
+        assert last == 5
+        assert navigate(mut cfg,last,105) == 4
+        assert navigate(mut cfg,4,104) == 4
+        assert cfg.cards.len() == 5
+        let _ = Desk.send(Desk.child(w.h,101),245,0,0)
+        assert action(w.h) == 101
+    }
+}

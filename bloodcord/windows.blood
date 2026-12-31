@@ -1,6 +1,7 @@
 namespace bloodcord
 
 extern service Win {
+    fn peek(h: u64, @ptr mut head: [u8], n: u32, mut done: u32, mut available: u32, left: u64) -> i32 = "PeekNamedPipe"
     fn pid() -> u32 = "GetCurrentProcessId"
     fn sleep(ms: u32) = "Sleep"
     fn memory(@ptr mut buf: [u64]) -> i32 = "GlobalMemoryStatusEx"
@@ -29,25 +30,19 @@ fn registry(key: std.ffi.CStr, name: std.ffi.CStr) -> str needs { Win } {
 fn gpu_name() -> str needs { Win } {
     // DISPLAY_DEVICEA: cb, DeviceName[32], DeviceString[128], StateFlags.
     let data = Vec.filled<u8>(424, 0)
+    let gpus = Vec.new<str>()
     for i in 0..32 {
         data.put_u32_le(0, 424)
         if Win.display(0, i.to_u32(), mut data, 0) == 0 { break }
-        if std.bytes.load_u32_le(data, 164) & 4 != 0 { return string_at(data, 36, 164) }
+        let name = string_at(data,36,164)
+        if !name.is_empty() && !gpus.contains(name) && std.bytes.load_u32_le(data,164) & 1 != 0 { gpus.push(name.clone()) }
     }
-    ""
+    std.text.join(gpus," · ")
 }
 
 fn gib(bytes: u64) -> str {
     let tenth = (bytes * 10 + 536870912) / 1073741824
     "${tenth / 10}.${tenth % 10}"
-}
-
-fn ram() -> str needs { Win } {
-    // MEMORYSTATUSEX starts with two DWORDs followed by seven DWORD64s.
-    let buf = Vec.filled<u64>(8, 0)
-    buf[0] = 64
-    if Win.memory(mut buf) == 0 { return "unknown" }
-    "${gib(buf[1] - buf[2])} / ${gib(buf[1])} GiB"
 }
 
 fn icon(group: str, name: str) -> str {
@@ -64,13 +59,8 @@ fn detect() -> Snapshot needs { Win } {
     let build = std.num.parse_u64(registry(key, c"CurrentBuildNumber")) ?? 0
     let product = registry(key, c"ProductName")
     let os = if product.is_empty() { "Windows" } else if build >= 22000 { product.replace("Windows 10", "Windows 11") } else { product.clone() }
-    let logo = if os.contains("Windows 11") { "windows-11" } else if os.contains("Windows 10") { "windows-10" } else { "windows" }
     let model = registry(c"HARDWARE\\DESCRIPTION\\System\\CentralProcessor\\0", c"ProcessorNameString")
     let cpu = if model.is_empty() { "Unknown CPU" } else { model.clone() }
     let gpu = gpu_name()
-    Snapshot {
-        os_icon: "https://fetchcord.org/FetchCord/icons/os/$logo.png",
-        cpu_icon: icon("cpu", cpu), gpu_icon: icon("gpu", gpu),
-        os, cpu, gpu, ram: ram(), pid: Win.pid().to_u64(), turn: 0
-    }
+    Snapshot { os, cpu, gpu }
 }

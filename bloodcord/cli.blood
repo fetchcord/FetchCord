@@ -1,0 +1,63 @@
+namespace bloodcord
+
+fn arguments(args: Vec<str>) -> (str,str,str,str) needs { std.sys.Env } {
+    let path = config_path()
+    let db = ""
+    let mode = "app"
+    let command = ""
+    let option_name = ""
+    for arg in args {
+        if option_name == "--config" { path = arg.clone()
+            option_name = "" }
+        else if option_name == "--db" { db = arg.clone()
+            option_name = "" }
+        else if arg == "--config" || arg == "--db" { option_name = arg.clone() }
+        else if mode == "autostart" { command = arg.clone() }
+        else { mode = arg.clone() }
+    }
+    if !option_name.is_empty() || path.is_empty() { mode = "--help" }
+    (mode,path,db,command)
+}
+
+fn cli(mode: str, cmd: str, path: str, mut cfg: Settings) -> bool needs { System, std.sys.Fs, std.sys.Env, std.sys.Stdio } fails { std.sys.IoError } {
+    if mode == "init" {
+        if System.attrs(wide(path)) != std.u32.MAX { std.sys.Stdio.eprintln("Settings already exist: $path") }
+        else { save_settings(path,cfg)?
+            std.sys.Stdio.write_out("Created $path\n")? }
+        return true
+    }
+    if mode == "autostart" {
+        if cmd == "status" {
+            let state = if cfg.startup { "enabled" } else { "disabled" }
+            std.sys.Stdio.write_out("Start at sign-in: $state\n")?
+        } else if path != config_path() || !"enable disable move".split(" ").contains(cmd) {
+            std.sys.Stdio.eprintln("Use autostart enable, disable, move or status with the default settings file.")
+        } else {
+            let on = cmd != "disable"
+            if set_startup(on) {
+                cfg.startup = on
+                save_settings(path,cfg)?
+                std.sys.Stdio.write_out("Updated start at sign-in.\n")?
+            } else { std.sys.Stdio.eprintln("Could not change start at sign-in.") }
+        }
+        return true
+    }
+    false
+}
+
+fn custom_index(path: str) -> str needs { System, std.sys.Fs } {
+    let attr = System.attrs(wide(path))
+    if attr == std.u32.MAX { return "" }
+    let file = if attr & 16 != 0 { "$path/index.json" } else { path.clone() }
+    std.sys.Fs.read_text(file) ?? ""
+}
+
+test "parse explicit config and database paths" {
+    provide { std.sys.Host } {
+        let args = "app --background --config cfg.json --db db.json".split(" ")
+        let flags = arguments(args)
+        assert flags.0 == "--background"
+        assert flags.1 == "cfg.json"
+        assert flags.2 == "db.json"
+    }
+}

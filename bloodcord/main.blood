@@ -1,23 +1,6 @@
 namespace bloodcord
 
-@derive(std.Json)
-struct Snapshot {
-    os: str, cpu: str, gpu: str, ram: str,
-    os_icon: str, cpu_icon: str, gpu_icon: str,
-    pid: u64, turn: u64
-}
-
-@derive(std.Json)
-struct Assets { large_image: str, large_text: str }
-
-@derive(std.Json)
-struct Activity { details: str, state: str, assets: Assets }
-
-@derive(std.Json)
-struct Args { pid: u64, activity: Activity }
-
-@derive(std.Json)
-struct Request { cmd: str, nonce: str, args: Args }
+struct Snapshot { os: str, cpu: str, gpu: str }
 
 fn line(s: str) -> str {
     if s.len() <= 128 { return s.clone() }
@@ -25,69 +8,37 @@ fn line(s: str) -> str {
     "${s[0..end]}..."
 }
 
-fn card(s: Snapshot) -> Activity {
-    let count: u64 = if s.gpu.is_empty() { 2 } else { 3 }
-    let n = s.turn % count
-    let title = if n == 0 { s.os.clone() } else if n == 1 { s.cpu.clone() } else { s.gpu.clone() }
-    let icon = if n == 0 { s.os_icon.clone() } else if n == 1 { s.cpu_icon.clone() } else { s.gpu_icon.clone() }
-    let label = if n == 0 { "Operating system" } else if n == 1 { "Processor" } else { "Graphics" }
-    Activity {
-        details: line(title),
-        state: line("RAM · ${s.ram}"),
-        assets: Assets { large_image: if icon.is_empty() { s.os_icon.clone() } else { icon }, large_text: label }
-    }
-}
-
-fn request(s: Snapshot) -> str {
-    std.json.encode(Request {
-        cmd: "SET_ACTIVITY", nonce: "blood-${s.turn}",
-        args: Args { pid: s.pid, activity: card(s) }
-    })
-}
-
 pub fn main() fails { std.sys.IoError } {
-    provide { std.sys.Host, Win, Catalog } {
+    provide { std.sys.Host, Win, Catalog, System, Desk, Paint, Http, std.tasks.PoolTasks } {
         let args = std.os.args()
-        let s = detect()
-        s.os_icon = lookup("os", s.os, s.os_icon)
-        s.cpu_icon = lookup("cpu", s.cpu, s.cpu_icon)
-        s.gpu_icon = lookup("gpu", s.gpu, s.gpu_icon)
-        if args.len() == 1 && args[0] == "--live" {
-            live(mut s)
+        let (mode,path,db,cmd) = arguments(args)
+        if mode == "--version" { std.sys.Stdio.write_out("BloodCord 0.3.0 (Windows x64)\n")?
+            return }
+        if !"app ui --live --background --dry-run report doctor init autostart".split(" ").contains(mode) {
+            std.sys.Stdio.write_out("bloodcord [app | --live | --background | --dry-run | report | doctor | init | autostart enable/disable/move/status | --version] [--config FILE] [--db INDEX]\n")?
             return
         }
-        if !args.is_empty() && !(args.len() == 1 && args[0] == "--dry-run") {
-            std.sys.Stdio.eprintln("usage: bloodcord [--dry-run | --live]")
-            return
+        let cfg = if System.attrs(wide(path)) == std.u32.MAX { defaults() } else {
+            try { read_settings(path)? } catch { _ => {
+                notice(0,"Cannot read $path. Fix or rename it before starting.")
+                return
+            } }
         }
-        let count: u64 = if s.gpu.is_empty() { 2 } else { 3 }
-        for i in 0..count {
-            s.turn = i
-            std.sys.Stdio.write_out("${request(s)}\n")?
+        let error = validate(cfg)
+        if !error.is_empty() { notice(0,error)
+            return }
+        if cli(mode,cmd,path,mut cfg)? { return }
+        let handles = std.sync.Channel.new<u64>(4)
+        let incoming = std.sync.Channel.new<str>(16)
+        scope {
+            let worker = fork { listen(handles,incoming) }
+            try { run_app(path,move cfg,mode,db,handles,incoming)? } catch { _ => std.sys.Stdio.eprintln("BloodCord I/O error") }
+            std.sync.Channel.close(handles)
+            let _ = std.tasks.Task.join_ok(move worker)
         }
+        std.sync.Channel.release(move handles)
+        std.sync.Channel.release(move incoming)
     }
-}
-
-priv fn sample(turn: u64, gpu: str) -> Snapshot {
-    Snapshot { os: "Windows", cpu: "Ryzen", gpu: gpu.clone(), ram: "4 / 16 GiB",
-        os_icon: "os", cpu_icon: "cpu", gpu_icon: "gpu", pid: 42, turn }
-}
-
-test "rotate with matching artwork" {
-    assert card(sample(0, "Radeon")).details == "Windows"
-    assert card(sample(1, "Radeon")).assets.large_image == "cpu"
-    assert card(sample(2, "Radeon")).details == "Radeon"
-    assert card(sample(3, "Radeon")).details == "Windows"
-}
-
-test "skip missing GPU" {
-    assert card(sample(2, "")).details == "Windows"
-}
-
-test "round trip JSON" {
-    let r = std.json.decode<Request>(request(sample(2, "A \"GPU\"")))?
-    assert r.args.pid == 42
-    assert r.args.activity.details == "A \"GPU\""
 }
 
 test "truncate on a UTF-8 boundary" {

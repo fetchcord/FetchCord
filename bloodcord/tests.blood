@@ -5,7 +5,7 @@ extern service Mock {
 }
 
 test "private Discord pipe handles handshake, ping, updates and rejection" {
-    provide { Win, Mock } {
+    provide { Win, Mock, System } {
         let path = std.bytes.of_str("\\\\.\\pipe\\bloodcord-test-${Win.pid()}")
         path.push(0)
         let server = Mock.server(path, 0x80003, 8, 1, 65536, 65536, 0, 0)
@@ -13,10 +13,14 @@ test "private Discord pipe handles handshake, ping, updates and rejection" {
         defer Win.close(server)
         let client = Win.open(path, 0xc0000000, 0, 0, 3, 0x100000, 0)
         assert client != std.u64.MAX
-        defer Win.close(client)
+        let cfg = defaults()
+        let run = Session { h: client, enabled: true, app: cfg.app.clone(), deadline: System.ticks()+5000 }
+        assert send(client,0,hello(cfg.app))
         assert send(server, 3, "ping")
         assert send(server, 1, r#"{"evt":"READY"}"#)
-        assert handshake(client)
+        assert poll(mut run)
+        assert poll(mut run)
+        assert run.deadline == 0
         let hello = receive(server, 8)
         assert std.bytes.load_u32_le(hello, 0) == 0
         let body = receive(server, std.bytes.load_u32_le(hello, 4).to_u64())
@@ -24,26 +28,37 @@ test "private Discord pipe handles handshake, ping, updates and rejection" {
         let pong = receive(server, 12)
         assert std.bytes.load_u32_le(pong, 0) == 4
         assert std.text.from_utf8(pong.slice(8, 12))? == "ping"
-        assert send(client, 1, request(sample(0, "")))
+        let values = Map.new<str,str>()
+        values.insert("os","Windows")
+        let icons = Map.new<str,str>()
+        tick(mut run,cfg,values,icons)
+        assert run.index == 1
+        assert run.deadline != 0
         let header = receive(server, 8)
         assert std.bytes.load_u32_le(header, 0) == 1
         let data = receive(server, std.bytes.load_u32_le(header, 4).to_u64())
-        let req = std.json.decode<Request>(std.text.from_utf8(data)?)?
-        assert req.cmd == "SET_ACTIVITY"
+        let req = std.json.Cursor.new(data)
+        assert req.field("cmd")?.as_str()? == "SET_ACTIVITY"
+        assert req.field("args")?.field("activity")?.field("details")?.as_str()? == "Windows"
         assert send(server, 1, r#"{"evt":null,"nonce":"other"}"#)
-        assert send(server, 1, r#"{"evt":null,"nonce":"blood-0"}"#)
-        assert reply(client, client, req.nonce)
+        assert send(server, 1, "{\"evt\":null,\"nonce\":\"${run.waiting}\"}")
+        assert poll(mut run)
+        assert run.deadline != 0
+        assert poll(mut run)
+        assert run.deadline == 0
         assert send(server, 1, r#"{"evt":"ERROR","nonce":"blood-1"}"#)
-        assert !reply(client, client, "blood-1")
+        tick(mut run,cfg,values,icons)
+        assert run.h == 0
+        assert run.due > System.ticks()
     }
 }
 
 test "native hardware snapshot" {
     provide { Win } {
         let s = detect()
-        assert s.pid > 0
+        assert Win.pid() > 0
         assert !s.cpu.is_empty()
-        assert s.ram.contains("GiB")
+        assert !s.os.is_empty()
         assert gib(1610612736) == "1.5"
     }
 }

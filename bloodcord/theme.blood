@@ -1,0 +1,224 @@
+namespace bloodcord
+
+// COLORREF constants use Windows BGR byte order.
+const BG: u32 = 0x10100e
+const PANEL: u32 = 0x1e1b1b
+const TEXT: u32 = 0xf0eded
+const DIM: u32 = 0xaaa3a3
+const ACCENT: u32 = 0xf5867b
+const EDGE: u32 = 0x33302f
+const TINT: u32 = 0x382625
+
+extern service Paint {
+    @c_symbol("bloodcord_paint")
+    fn proc() -> std.ffi.CFn<fn(u64,u32,u64,u64,u64,u64) -> u64>
+    fn subclass(h: u64, callback: std.ffi.CFn<fn(u64,u32,u64,u64,u64,u64) -> u64>, id: u64, data: u64) -> i32 = "SetWindowSubclass"
+    fn next(h: u64, code: u32, w: u64, l: u64) -> u64 = "DefSubclassProc"
+    fn dark(h: u64, key: u32, mut value: u32, size: u32) -> i32 = "DwmSetWindowAttribute"
+    fn stock(i: i32) -> u64 = "GetStockObject"
+    fn select(dc: u64, obj: u64) -> u64 = "SelectObject"
+    fn fill(dc: u64, color: u32) -> u32 = "SetDCBrushColor"
+    fn pen(dc: u64, color: u32) -> u32 = "SetDCPenColor"
+    fn color(dc: u64, color: u32) -> u32 = "SetTextColor"
+    fn background(dc: u64, color: u32) -> u32 = "SetBkColor"
+    fn mode(dc: u64, mode: i32) -> i32 = "SetBkMode"
+    fn round(dc: u64, l: i32, t: i32, r: i32, b: i32, rx: i32, ry: i32) -> i32 = "RoundRect"
+    fn begin(h: u64, @ptr mut data: [u64]) -> u64 = "BeginPaint"
+    fn end(h: u64, @ptr data: [u64]) -> i32 = "EndPaint"
+    fn rect(h: u64, @ptr mut rect: [i32]) -> i32 = "GetClientRect"
+    fn draw(dc: u64, @ptr s: [u16], count: i32, @ptr mut rect: [i32], flags: u32) -> i32 = "DrawTextW"
+    fn focus() -> u64 = "GetFocus"
+    fn parent(h: u64) -> u64 = "GetParent"
+    fn read(h: u64, @ptr key: [u16]) -> u64 = "GetPropW"
+    fn set(h: u64, @ptr key: [u16], data: u64) -> i32 = "SetPropW"
+    fn refresh(h: u64, rect: u64, erase: i32) -> i32 = "InvalidateRect"
+    fn theme(h: u64, @ptr name: [u16], sub: u64) -> i32 = "SetWindowTheme"
+    fn module(name: u64) -> u64 = "GetModuleHandleW"
+    fn find(module: u64, id: u64, kind: u64) -> u64 = "FindResourceW"
+    fn size(module: u64, resource: u64) -> u32 = "SizeofResource"
+    fn load(module: u64, resource: u64) -> u64 = "LoadResource"
+    fn lock(data: u64) -> u64 = "LockResource"
+    fn from_png(p: u64, size: u32, icon: i32, version: u32, width: i32, height: i32, flags: u32) -> u64 = "CreateIconFromResourceEx"
+    fn image(dc: u64, x: i32, y: i32, icon: u64, w: i32, h: i32, step: u32, flicker: u64, flags: u32) -> i32 = "DrawIconEx"
+    fn drop_icon(icon: u64) -> i32 = "DestroyIcon"
+}
+
+fn app_icon() -> u64 needs { Desk, Paint } {
+    let own = Desk.icon(Paint.module(0),1)
+    if own == 0 { Desk.icon(0,32512) } else { own }
+}
+
+fn artwork_id(key: str, value: str) -> u64 {
+    if key.is_empty() || value.is_empty() { return 0 }
+    let lower = std.text.lower(value)
+    if key == "os" {
+        if lower.contains("windows 11") { return 101 }
+        if lower.contains("windows 10") { return 102 }
+    }
+    if key == "cpu" || key == "gpu" {
+        if lower.contains("intel") { return if key == "cpu" { 103 } else { 105 } }
+        if lower.contains("amd") || lower.contains("radeon") { return if key == "cpu" { 104 } else { 106 } }
+        if lower.contains("nvidia") { return 107 }
+    }
+    let names = fields().split(" ")
+    for i in 0..names.len() { if names[i] == key { return 108+i } }
+    0
+}
+
+fn draw_png(dc: u64, id: u64, x: i32, y: i32, size: i32) -> bool needs { Paint } {
+    if id == 0 { return false }
+    let m = Paint.module(0)
+    let r = Paint.find(m,id,10)
+    if r == 0 { return false }
+    let data = Paint.lock(Paint.load(m,r))
+    if data == 0 { return false }
+    let icon = Paint.from_png(data,Paint.size(m,r),1,0x30000,size,size,0)
+    if icon == 0 { return false }
+    defer Paint.drop_icon(icon)
+    Paint.image(dc,x,y,icon,size,size,0,0,3) != 0
+}
+
+fn box_color(dc: u64, x: i32, y: i32, right: i32, bottom: i32, radius: i32, color: u32, border: u32) needs { Paint } {
+    let _ = Paint.select(dc,Paint.stock(18))
+    let _ = Paint.select(dc,Paint.stock(19))
+    let _ = Paint.fill(dc,color)
+    let _ = Paint.pen(dc,border)
+    let _ = Paint.round(dc,x,y,right,bottom,radius,radius)
+}
+
+fn tower(dc: u64, x: i32, y: i32) needs { Paint } {
+    box_color(dc,x,y,x+36,y+36,14,0x272221,0x38322f)
+    box_color(dc,x+9,y+6,x+27,y+30,6,ACCENT,ACCENT)
+    box_color(dc,x+11,y+8,x+25,y+28,3,PANEL,PANEL)
+    box_color(dc,x+13,y+11,x+23,y+14,3,0x81514a,0x81514a)
+    box_color(dc,x+13,y+16,x+23,y+19,3,ACCENT,ACCENT)
+    box_color(dc,x+16,y+22,x+20,y+26,4,0x81514a,0x81514a)
+}
+
+fn draw_control(h: u64, dc: u64, id: u64, kind: u64) needs { Desk, Paint } {
+    let rect = Vec.filled<i32>(4,0)
+    let _ = Paint.rect(h,mut rect)
+    let width = rect[2]
+    let height = rect[3]
+    let parent = Paint.parent(h)
+    let font = Desk.send(h,49,0,0)
+    let _ = Paint.select(dc,font)
+    let _ = Paint.mode(dc,1)
+    let color = if kind == 2 || kind == 3 { TEXT } else { DIM }
+    let flags: u32 = 0x810
+    let preview = id >= 117 && id <= 121
+    let bg = if preview { PANEL } else { BG }
+    box_color(dc,0,0,width,height,0,bg,bg)
+    if kind == 0 {
+        box_color(dc,0,0,width,1,0,EDGE,EDGE)
+        return
+    }
+    if kind == 4 || kind == 5 {
+        let focused = Paint.focus() == h
+        let down = Desk.send(h,242,0,0) & 4 != 0
+        let hover = Paint.read(parent,wide("bc.hot")) == h
+        let checked = Desk.send(h,240,0,0) == 1
+        let selected = (id >= 20 && id <= 24 && Paint.read(parent,wide("bc.page")) == id-19)
+            || (id >= 130 && id <= 134 && Paint.read(parent,wide("bc.selected")) == id)
+            || (id >= 201 && id <= 205 && Paint.read(parent,wide("bc.group")) == id)
+        if kind == 4 {
+            let main = id == 30 || id == 103 || id == 802
+            let fill = if down { 0x514342 } else if main { if hover { 0xff9a91 } else { ACCENT } }
+                else if selected { TINT } else if hover { 0x383231 } else { PANEL }
+            let border = if focused { TEXT } else if selected { ACCENT } else if main { fill } else { EDGE }
+            box_color(dc,0,0,width,height,12,fill,border)
+            color = if main { BG } else if selected { 0xffafa7 } else if id == 104 { 0x9996f3 } else { TEXT }
+            if (id >= 130 && id <= 134) || (id >= 610 && id <= 625) || (id >= 710 && id <= 734) {
+                let labels = get(parent,id.to_i32()).split("\t")
+                let picture = Paint.read(h,wide("bc.image"))
+                if picture != 0 { let _ = draw_png(dc,picture,12,(height-30)/2,30) }
+                if selected { box_color(dc,1,10,5,height-10,4,ACCENT,ACCENT) }
+                rect[0] = if picture == 0 { 14 } else { 51 }
+                rect[2] = width-9
+                rect[1] = height/2-22
+                rect[3] = height/2
+                let _ = Paint.color(dc,color)
+                let _ = Paint.draw(dc,wide(labels[0]),-1,mut rect,0x8824)
+                if labels.len() > 1 {
+                    rect[1] = height/2
+                    rect[3] = height/2+22
+                    let _ = Paint.color(dc,DIM)
+                    let _ = Paint.draw(dc,wide(labels[1]),-1,mut rect,0x8824)
+                }
+                return
+            }
+            flags = 0x825
+        } else {
+            let y = (height-18)/2
+            let fill = if checked { ACCENT } else { EDGE }
+            let edge = if focused || hover { TEXT } else if checked { ACCENT } else { DIM }
+            box_color(dc,0,y,33,y+18,18,fill,edge)
+            let x: i32 = if checked { 18 } else { 4 }
+            let dot = if checked { BG } else { TEXT }
+            box_color(dc,x,y+3,x+12,y+15,12,dot,dot)
+            rect[0] = 43
+            flags = 0x8824
+            color = TEXT
+        }
+    } else if id == 10 {
+        tower(dc,0,1)
+        rect[0] = 48
+        flags = 0x824
+    } else if id == 11 {
+        let live = get(parent,11).starts_with("Live")
+        let dot = if live { 0x8ac34c } else { ACCENT }
+        box_color(dc,0,8,8,16,8,dot,dot)
+        rect[0] = 16
+        flags = 0x8824
+        color = if live { 0x8ac34c } else { DIM }
+    } else if id == 117 || id == 100 { color = ACCENT }
+    if id >= 210 && id <= 239 && (id-210)%6 == 1 { flags = 0x8824
+        rect[3] = 30 }
+    let _ = Paint.color(dc,color)
+    let caption = wide(get(parent,id.to_i32()))
+    let _ = Paint.draw(dc,caption,-1,mut rect,flags)
+}
+
+@c_fn("bloodcord_paint")
+pub fn render_window(h: u64, msg: u32, w: u64, l: u64, id: u64, kind: u64) -> u64 needs { Desk, Paint } {
+    if kind == 9 {
+        if msg == 0x133 || msg == 0x138 || msg == 0x136 {
+            let _ = Paint.color(w,TEXT)
+            let _ = Paint.background(w,PANEL)
+            let _ = Paint.fill(w,PANEL)
+            return Paint.stock(18)
+        }
+        if msg == 0x14 { return 1 }
+        if msg == 15 {
+            let ps = Vec.filled<u64>(12,0)
+            let dc = Paint.begin(h,mut ps)
+            box_color(dc,0,0,1800,1400,0,BG,BG)
+            if Paint.read(h,wide("bc.page")) == 1 {
+                box_color(dc,720,181,1024,426,20,PANEL,EDGE)
+                if !draw_png(dc,Paint.read(h,wide("bc.large")),737,194,41) { tower(dc,737,194) }
+                let small = Paint.read(h,wide("bc.small"))
+                if small != 0 {
+                    box_color(dc,761,216,785,240,24,PANEL,PANEL)
+                    let _ = draw_png(dc,small,764,219,18)
+                }
+            }
+            let _ = Paint.end(h,ps)
+            return 0
+        }
+    } else {
+        if msg == 20 { return 1 }
+        if msg == 15 {
+            let ps = Vec.filled<u64>(12,0)
+            let dc = Paint.begin(h,mut ps)
+            if dc != 0 { draw_control(h,dc,id,kind) }
+            let _ = Paint.end(h,ps)
+            return 0
+        }
+        if msg == 7 || msg == 8 || msg == 241 || msg == 243 || msg == 12 {
+            let result = Paint.next(h,msg,w,l)
+            let _ = Paint.refresh(h,0,0)
+            return result
+        }
+    }
+    Paint.next(h,msg,w,l)
+}

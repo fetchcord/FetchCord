@@ -1,0 +1,77 @@
+namespace bloodcord
+
+fn option(s: Option<str>, fallback: str) -> str {
+    match s { .Some(text) => text.clone(), .None => fallback.clone() }
+}
+
+fn flag(s: Option<bool>) -> bool {
+    match s { .Some(b) => b, .None => false }
+}
+
+fn csv(input: toml.Value, key: str) -> str {
+    let list = Vec.new<str>()
+    if input.get_array(key) is .Some(entries) {
+        for entry in entries {
+            if entry is .Str { v } { list.push(v.clone()) }
+        }
+    }
+    std.text.join(list,", ")
+}
+
+fn import_config(text: str) -> Settings fails { toml.Error } {
+    let doc = toml.parse(text)?
+    let cfg = defaults()
+    cfg.app = option(doc.get_str("client_id"),cfg.app)
+    cfg.base = option(doc.get_str("icon_base_url"),cfg.base)
+    if !cfg.base.ends_with("/") { cfg.base.push("/") }
+    cfg.database = flag(doc.get_bool("update_database"))
+    cfg.legacy = flag(doc.get_bool("legacy_apps"))
+    cfg.games = flag(doc.get_bool("pause_for_games"))
+    cfg.pause = csv(doc,"pause_when")
+    cfg.nickname = option(doc.get_str("specs_name"),"")
+    cfg.primary = flag(doc.get_bool("specs_main"))
+    cfg.compare = flag(doc.get_bool("specs_compare"))
+    cfg.hide = csv(doc,"specs_hide")
+    cfg.several = option(doc.get_str("several_computers"),"turns")
+    if doc.get_table("fields") is .Some(table) {
+        for name in fields().split(" ") {
+            if table.get_str(name) is .Some(val) {
+                let single = val.replace("\n"," ").replace("\r"," ")
+                cfg.overrides.push("$name=$single\r\n")
+            }
+        }
+        cfg.overrides = cfg.overrides.trim()
+    }
+    if doc.get_array("button") is .Some(links) {
+        if links.len() > 0 {
+            cfg.label1 = option(links[0].get_str("label"),"")
+            cfg.url1 = option(links[0].get_str("url"),"")
+        }
+        if links.len() > 1 {
+            cfg.label2 = option(links[1].get_str("label"),"")
+            cfg.url2 = option(links[1].get_str("url"),"")
+        }
+    }
+    if doc.get_array("cycle") is .Some(cards) {
+        cfg.cards.clear()
+        for c in cards {
+            let item = cycle(option(c.get_str("details"),""),option(c.get_str("state"),""),option(c.get_str("large"),""),option(c.get_str("small"),""))
+            if c.get_int("seconds") is .Some(n) { item.seconds = if n > 0 { n.to_u64() } else { 0 } }
+            cfg.cards.push(item.clone())
+        }
+    }
+    cfg
+}
+
+fn import_file() -> Settings needs { std.sys.Fs, std.sys.Env } fails { toml.Error, std.sys.IoError, std.Malformed, std.NotFound } {
+    let dir = std.os.env("APPDATA")?
+    import_config(std.sys.Fs.read_text("$dir/fetchcord/config.toml")?)?
+}
+
+test "FetchCord TOML preserves hidden fields and timings" {
+    let cfg = import_config("pause_when = ['Game']\n[fields]\nhostname = ''\n[[cycle]]\ndetails = '{cpu}'\nseconds = 15")?
+    assert cfg.cards.len() == 1
+    assert cfg.cards[0].seconds == 15
+    assert cfg.overrides == "hostname="
+    assert cfg.pause == "Game"
+}
